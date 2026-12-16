@@ -351,7 +351,7 @@ function Queue() {
     >
       <div className="td-queue-head">
         <span className="td-mono"><i className="td-dot-grey" />Intent queue</span>
-        <span className="td-mono td-live"><i className="td-dot-live" />{mine ? "Approved in demo" : "Local simulation"}</span>
+        <span className="td-mono td-live"><i className="td-dot-live" />{mine ? "Approved in demo" : "Intent model"}</span>
       </div>
       <ul className="td-queue-list">
         {QUEUE.map((row, i) => {
@@ -842,7 +842,7 @@ export default function TactordTemplate({
       {pre !== "off" ? <Preloader height={height} out={pre === "out"} markRef={preMark} countRef={preCountEl} barRef={preBar} flight={flight} /> : null}
       <div className="td-page">
         <a className="td-strip" href={workspace}>
-          <span>Designed for Robinhood Chain · Development preview</span>
+          <span>Designed for Robinhood Chain</span>
           <Arrow />
         </a>
 
