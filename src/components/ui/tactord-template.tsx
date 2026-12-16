@@ -233,6 +233,72 @@ function Btn({ href, children, dark = false, onClick }: { href: string; children
   )
 }
 
+// Published contract address: leave empty until the project provides a verified address.
+const CONTRACT_ADDRESS: string = ""
+
+function SocialControls({ menuOpen }: { menuOpen: boolean }) {
+  const [open, setOpen] = React.useState(false)
+  const [copyStatus, setCopyStatus] = React.useState("")
+  const group = React.useRef<HTMLDivElement>(null)
+  const trigger = React.useRef<HTMLButtonElement>(null)
+  const popupId = React.useId()
+
+  React.useEffect(() => {
+    if (menuOpen) setOpen(false)
+  }, [menuOpen])
+
+  React.useEffect(() => {
+    if (!open) return
+    const dismiss = (event: PointerEvent) => {
+      if (event.target instanceof Node && !group.current?.contains(event.target)) setOpen(false)
+    }
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setOpen(false)
+        trigger.current?.focus({ preventScroll: true })
+      }
+    }
+    document.addEventListener("pointerdown", dismiss)
+    document.addEventListener("keydown", escape)
+    return () => {
+      document.removeEventListener("pointerdown", dismiss)
+      document.removeEventListener("keydown", escape)
+    }
+  }, [open])
+
+  const copy = async () => {
+    if (!CONTRACT_ADDRESS) return
+    try {
+      await navigator.clipboard.writeText(CONTRACT_ADDRESS)
+      setCopyStatus("Copied")
+    } catch {
+      setCopyStatus("Select the address to copy manually")
+    }
+  }
+
+  return (
+    <div className="td-social" ref={group}>
+      <div className="td-social-pair">
+        <button ref={trigger} type="button" className="td-social-icon td-social-ca" aria-label="Contract address" aria-expanded={open} aria-controls={popupId} onClick={() => { setOpen(v => !v); setCopyStatus("") }}>
+          <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" strokeWidth="1.55" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M13.5 3.5H6.75a1.5 1.5 0 0 0-1.5 1.5v14a1.5 1.5 0 0 0 1.5 1.5h10.5a1.5 1.5 0 0 0 1.5-1.5V8.75L13.5 3.5Z"/><path d="M13.5 3.5v5.25h5.25M10 12l-2 2 2 2m4-4 2 2-2 2"/>
+          </svg>
+          <span className="td-mono">CA</span>
+        </button>
+        <a className="td-social-icon td-social-x" href="https://x.com/TactordAgents" target="_blank" rel="noopener noreferrer" aria-label="Tactord on X" onClick={() => setOpen(false)}>
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M18.901 1.153h3.68l-8.04 9.19L24 22.846h-7.406l-5.8-7.584-6.64 7.584H.47l8.6-9.835L0 1.154h7.594l5.243 6.932 6.064-6.933Zm-1.29 19.49h2.039L6.488 3.24H4.3l13.31 17.403Z"/></svg>
+        </a>
+      </div>
+      <div id={popupId} className="td-ca-pop" hidden={!open} aria-label="Contract address details">
+        <div className="td-ca-head"><span className="td-mono">Contract address</span><span className="td-ca-dot" aria-hidden="true"/></div>
+        {CONTRACT_ADDRESS ? (
+          <><code className="td-ca-value">{CONTRACT_ADDRESS}</code><button className="td-ca-copy td-mono" type="button" onClick={copy}>{copyStatus === "Copied" ? "Copied" : "Copy address"}<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></svg></button><span className="td-sr" role="status">{copyStatus}</span></>
+        ) : <p className="td-ca-empty">Not announced yet.</p>}
+      </div>
+    </div>
+  )
+}
+
 function CountUp({ to, suffix, run }: { to: number; suffix: string; run: boolean }) {
   const [v, setV] = React.useState(0)
   React.useEffect(() => {
@@ -855,7 +921,7 @@ export default function TactordTemplate({
               ))}
               <i className="td-ind" aria-hidden="true" style={{ width: ind.w, transform: "translateX(" + ind.x + "px)", opacity: ind.w ? 1 : 0 }} />
             </nav>
-            <div className="td-nav-cta"><Btn href={workspace}>Open workspace</Btn></div>
+            <SocialControls menuOpen={menu} />
             <button ref={menuBtn} className="td-burger" type="button" aria-expanded={menu} aria-controls="td-menu" aria-label={menu ? "Close menu" : "Open menu"} onClick={() => setMenu((m) => !m)}>
               <i /><i />
             </button>
@@ -1038,6 +1104,7 @@ export default function TactordTemplate({
 }
 
 const CSS =
+  "\n.td-social{position:relative;flex:none;margin-left:auto;z-index:2}\n.td-social-pair{display:flex;align-items:center;gap:6px}\n.td-social .td-social-icon{display:inline-flex;height:40px;align-items:center;justify-content:center;gap:7px;border:1px solid var(--td-line2);border-radius:9px;background:var(--td-card);color:var(--td-ink);transition:background .2s var(--td-ease),color .2s var(--td-ease),transform .2s var(--td-ease),border-color .2s var(--td-ease)}\n.td-social-ca{width:66px}.td-social-ca .td-mono{font-size:11px;letter-spacing:.09em}.td-social-x{width:40px}\n.td-social .td-social-icon:hover,.td-social .td-social-icon[aria-expanded=true]{background:var(--td-ink);color:var(--td-page);border-color:var(--td-ink)}\n.td-social .td-social-icon:active{transform:scale(.94)}\n.td-ca-pop{position:absolute;top:calc(100% + 9px);right:0;width:min(240px,calc(100vw - 110px));padding:14px 15px;background:var(--td-card);border:1px solid var(--td-line2);border-radius:11px;box-shadow:0 15px 32px -16px rgba(17,17,17,.28);transform-origin:top right;animation:td-ca-drop .24s var(--td-ease) both}\n.td-ca-pop[hidden]{display:none}.td-ca-head{display:flex;justify-content:space-between;align-items:center;gap:8px;color:var(--td-mute)}.td-ca-head .td-mono{font-size:10px;letter-spacing:.09em;text-transform:uppercase}.td-ca-dot{width:6px;height:6px;border-radius:50%;background:var(--td-soft);flex:none}\n.td-ca-pop .td-ca-empty{font-size:13px;line-height:1.5;margin-top:10px;color:var(--td-ink)}.td-ca-value{display:block;font-size:11px;overflow-wrap:anywhere;user-select:all;margin:12px 0;line-height:1.65}.td-ca-pop .td-ca-copy{display:flex;align-items:center;justify-content:space-between;width:100%;border-top:1px solid var(--td-line);padding-top:11px;font-size:10px;letter-spacing:.07em}\n@keyframes td-ca-drop{from{opacity:0;transform:translateY(-7px) scale(.97)}to{opacity:1;transform:translateY(0) scale(1)}}\n@media(max-width:980px){.td-social{margin-left:auto}.td-nav-in{gap:12px}.td-nav-in .td-burger{margin-left:0;flex:none}}\n@media(max-width:520px){.td-nav-in{gap:6px}.td-social-pair{gap:4px}.td-social-ca{width:55px}.td-social-x{width:34px}.td-social .td-social-icon{height:36px}.td-nav-in .td-burger{width:34px}}\n" +
   ".td-root{--td-frame:#111111;--td-page:#F7F7F5;--td-card:#FFFFFF;--td-ink:#111111;--td-mute:#595959;--td-soft:#777777;--td-line:rgba(17,17,17,.11);--td-line2:rgba(17,17,17,.2);--td-red:#111111;--td-red-ink:#363636;--td-mint:#E7E7E5;--td-mint-ink:#333333;--td-green:#555555;--td-box:#111111;--td-box-ink:#fff;--td-peach:#D9D9D6;--td-px:0;--td-py:0;" +
   "--td-g:clamp(20px,5vw,64px);--td-pad:clamp(8px,2.4vw,34px);--td-ease:cubic-bezier(.22,.8,.24,1);position:relative;box-sizing:border-box;width:100%;padding:var(--td-pad);background:var(--td-frame);color:var(--td-ink);font-family:" + SANS + ";-webkit-font-smoothing:antialiased;overflow-x:clip}" +
   ":where(.dark) .td-root{--td-page:#111111;--td-card:#222222;--td-ink:#F7F7F5;--td-mute:#B0B0B0;--td-soft:#898989;--td-line:rgba(247,247,245,.1);--td-line2:rgba(247,247,245,.2);--td-red-ink:#D9D9D6;--td-mint:#333333;--td-mint-ink:#E7E7E5;--td-green:#B0B0B0;--td-box:#F7F7F5;--td-box-ink:#111111;--td-peach:#444444}" +
