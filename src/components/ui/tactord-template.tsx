@@ -1,6 +1,7 @@
 "use client"
 
 import * as React from "react"
+import { allocateWorkspace } from "../../lib/cre-workspace.js"
 
 /* Tactord adaptation of the Operations Agent Desk template by Kedhareswer Naidu (MIT). Original motion and layout retained. */
 
@@ -643,14 +644,7 @@ function Workspace() {
   const used = result?.reduce((a,b) => a+b,0) ?? 0
   const fmt = (n:number) => n.toLocaleString("en-US")
   const run = () => {
-    let remaining = balance
-    const output = [0,0,0,0]
-    const order = priority === "payment" ? [2,0,1,3] : priority === "smallest" ? [0,1,2,3].sort((a,b) => requests[a]-requests[b]) : [0,1,2,3]
-    for (const i of order) {
-      output[i] = requests[i] <= remaining ? requests[i] : partial ? remaining : 0
-      remaining -= output[i]
-    }
-    setResult(output)
+    setResult(allocateWorkspace(balance, requests, priority, partial))
   }
   return <section id="td-workspace" className="td-workspace td-flow">
     <div className="td-wrap">

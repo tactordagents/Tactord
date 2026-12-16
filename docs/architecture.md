@@ -20,7 +20,7 @@ flowchart LR
 | Conflict resolver | Evaluate competing requests and decide whether to defer, reorder or partially allocate. |
 | Execution coordinator | Recheck authorisation and state before sequencing eligible actions. |
 
-This is a target architecture, not a diagram of deployed infrastructure. In the current browser implementation the workspace computes allocations in memory using a simple ordered budget algorithm. There is no persistent ledger, external agent process, signed intent, wallet connection, transaction submission, or verified settlement.
+This is a target architecture, not a diagram of deployed infrastructure. In the current browser implementation the workspace delegates allocation to the pinned Tactord SDK and CRE core, using an in-memory ordered budget algorithm. There is no persistent ledger, external agent process, signed intent, wallet connection, transaction submission, or verified settlement.
 
 ## Frontend
 

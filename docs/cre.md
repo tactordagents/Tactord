@@ -2,6 +2,8 @@
 
 ## Current local model
 
+The workspace uses the shared CRE engine through the pinned SDK. The UI adapter maps its priority choices to engine priorities and maps results back to the original agent rows.
+
 The workspace illustrates allocation of a shared budget to four sample roles: Treasury, Liquidity, Payment and Rebalance. Inputs are whole units clamped to 0–1,000,000. Inputs are local and editable.
 
 The algorithm processes requests in the selected priority order: Treasury first (default ordering), Payments first, or smallest request first. If a request fits, it receives its full requested amount. Otherwise it receives the remaining capacity only if partial allocation is enabled; if not, it receives zero.
