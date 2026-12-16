@@ -1,5 +1,9 @@
 # Changelog
 
+## Token information update — 2026-12-17
+
+- Cleared the published token address from the website and README. The CA control remains available for a future announcement.
+
 ## Token information — 2026-12-16
 
 - Populated the CA control with the project-supplied token contract address and updated README token information. No change to the allocation engine or visual design.
