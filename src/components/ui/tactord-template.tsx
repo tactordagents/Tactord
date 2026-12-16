@@ -322,10 +322,10 @@ function Queue() {
     // only the flagged state waits: its button must not vanish from under a pointer or a focused key
     const waits = queueStates(k)[2] === "flag"
     const step = () => {
-      if (waits && hold.current) { id = window.setTimeout(step, 500); return }
+      if (waits && hold.current) { id = window.setTimeout(step, 200); return }
       setK((n) => n + 1)
     }
-    id = window.setTimeout(step, 3400)
+    id = window.setTimeout(step, waits ? 1800 : 1100)
     return () => window.clearTimeout(id)
   }, [k, mine])
   const st = queueStates(k)
@@ -1153,7 +1153,7 @@ const CSS =
   ".td-tick{stroke-dasharray:1;stroke-dashoffset:1;animation:td-draw .7s var(--td-ease) .15s forwards}" +
   ".td-row .td-tick{animation-delay:calc(var(--d,0s) + .35s)}" +
   ".td-flag{width:9px;height:9px;border:1.6px solid #fff;border-radius:1.5px}" +
-  ".td-spin{width:12px;height:12px;border-radius:50%;border:1.6px solid var(--td-line2);border-top-color:var(--td-red);animation:td-spin .9s linear infinite}" +
+  ".td-spin{width:12px;height:12px;border-radius:50%;border:1.6px solid var(--td-line2);border-top-color:var(--td-red);animation:td-spin .55s linear infinite}" +
   ".td-wait{width:10px;height:10px;border-radius:50%;border:1.4px dashed var(--td-soft)}" +
   ".td-row-tx{display:flex;flex-direction:column;gap:3px;min-width:0}" +
   ".td-row-top{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:20px}" +
@@ -1166,7 +1166,7 @@ const CSS =
   ".td-queue.is-live .td-row .td-tick{animation-delay:.1s}" +
   ".td-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}" +
   ".td-row-title{font-size:13.5px;font-weight:500;letter-spacing:-.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}" +
-  ".td-row-sub{font-size:12px;color:var(--td-mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;animation:td-fade .6s var(--td-ease) both}" +
+  ".td-row-sub{font-size:12px;color:var(--td-mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;animation:td-fade .3s var(--td-ease) both}" +
   ".td-row-flag .td-row-sub{color:var(--td-red-ink)}" +
   /* clients */
   ".td-clients{position:relative;padding:22px 0 30px}" +
