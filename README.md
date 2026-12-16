@@ -1,20 +1,68 @@
-# Tactord — Website development preview
+<p align="center"><img src="public/tactord.svg" width="64" alt="Tactord logo"></p>
 
-Order in Every Action.
+<h1 align="center">Tactord</h1>
+<p align="center">Order in Every Action.</p>
+<p align="center"><a href="https://tactord.com">Website</a> · <a href="https://x.com/TactordAgents">X</a> · <a href="docs/architecture.md">Architecture</a> · <a href="docs/cre.md">CRE model</a></p>
 
-Adaptation of Operations Agent Desk / Tessel Desk template by Kedhareswer Naidu (MIT); original LICENSE retained.
+---
 
-## Run
+## Overview
+
+Tactord is a project exploring autonomous resource coordination infrastructure. Its proposed Coordinated Resource Execution (CRE) architecture addresses a shared-resource problem: independent financial agents can request more resources than are available, or propose actions that conflict with each other.
+
+The current release is a React-based development preview with an interactive, deterministic allocation model. Robinhood Chain is the intended settlement environment; this repository does not currently implement onchain settlement, autonomous agents, or wallet integration.
+
+## Explore
+
+| Component | Purpose | Status |
+| --- | --- | --- |
+| Interactive workspace | Allocate a finite resource budget across four example intents | Implemented locally |
+| Intent queue | Visualise example intent states and an approval interaction | Illustrative |
+| Intent engine | Normalise requests and evaluate policies | Proposed |
+| Resource ledger | Track reservations and available capacity | Proposed |
+| Conflict resolver | Evaluate competing intents and dependencies | Proposed |
+| Execution coordinator | Authorise and sequence actions for settlement | Proposed |
+
+## Development
+
+Requirements: Node.js 22 (matching CI), npm.
 
 ```sh
 npm install
 npm run dev
 ```
 
-Open the URL printed by Vite. Use `npm run build` for a production build.
+```sh
+npm run typecheck
+npm run build
+npm run preview
+```
 
-## Preview scope
+The build output is generated in `dist/`. GitHub Pages deploys the Vite build from `main` through GitHub Actions.
 
-Original preloader, 000–100 counter, four-piece logo assembly, navbar flight, page opening, perspective room, queue animation, scroll reveals, diagram, marquee, FAQ and responsive layout retained. Brand updated to Tactord, using the supplied logo traced as SVG and monochrome colors. New local CRE workspace demonstrates deterministic allocation and deferral. Robinhood Chain is the intended network; there is no deployed contract, wallet connection, live chain state, or real agent execution in this version. The original illustrative queue and graph do not represent actual transactions or performance.
+## Repository structure
 
-No token address, domain, contact, or X handle has been invented.
+```text
+src/
+  components/ui/tactord-template.tsx   Landing page and CRE workspace
+  App.tsx                              Application entry component
+  main.tsx                             React bootstrap
+  index.css                            Global styles
+public/tactord.svg                     Brand mark
+docs/                                  Technical documentation
+.github/workflows/                     Build and deployment
+```
+
+## Documentation
+
+- [Architecture and implementation boundaries](docs/architecture.md)
+- [Coordinated Resource Execution: local model](docs/cre.md)
+- [Development roadmap](docs/roadmap.md)
+- [Contribution guide](CONTRIBUTING.md)
+- [Security policy](SECURITY.md)
+
+## Credits and license
+
+The frontend adapts the Operations Agent Desk / Tessel Desk template by Kedhareswer Naidu. Its original motion and layout inform this implementation. See [LICENSE](LICENSE) for the retained MIT license notice.
+
+The simulation is illustrative software, not a live financial execution service.
