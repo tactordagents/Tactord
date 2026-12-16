@@ -1,0 +1,1354 @@
+"use client"
+
+import * as React from "react"
+
+/* Tactord adaptation of the Operations Agent Desk template by Kedhareswer Naidu (MIT). Original motion and layout retained. */
+
+export type TactordTemplateProps = {
+  /** Minimum height of the hero. A definite length, never a percentage. */
+  height?: string
+  brand?: string
+  name?: string
+  /** Contact address for every mailto link. */
+  email?: string
+  /** Play the opening preloader (skipped under reduced motion). */
+  preloader?: boolean
+  className?: string
+  style?: React.CSSProperties
+}
+
+const SANS = "\"Inter\",\"Helvetica Neue\",Helvetica,Arial,system-ui,sans-serif"
+const MONO = "ui-monospace,\"JetBrains Mono\",\"SF Mono\",Menlo,Consolas,monospace"
+
+const useIso = typeof window !== "undefined" ? React.useLayoutEffect : React.useEffect
+
+// #region motion
+/* Pure helpers, lifted out and run by tests/tessel-desk-template.test.mjs. */
+
+export function clamp01(x: number): number {
+  return x < 0 ? 0 : x > 1 ? 1 : x
+}
+
+/** Frame-rate independent approach of cur to target, with time constant tau seconds. */
+export function damp(cur: number, target: number, dt: number, tau: number): number {
+  return cur + (target - cur) * (1 - Math.exp(-dt / tau))
+}
+
+/** How far a block has been read: 0 when its top enters the lower tenth of the screen, 1 once its bottom passes 55%. */
+export function readProgress(top: number, bottom: number, vh: number): number {
+  const start = vh * 0.9
+  const end = vh * 0.55
+  const span = start - end + (bottom - top)
+  return clamp01((start - top) / span)
+}
+
+/** Ink of word i (of n) at read progress p: words light up in order with a soft four-word front. */
+export function wordInk(p: number, i: number, n: number): number {
+  return clamp01(p * (n + 4) - i)
+}
+
+/** Shortest time the preloader shows, in seconds, so the assembly always reads. */
+export const PRE_MIN = 2.4
+
+/** Where the preloader's progress is heading after t seconds: eased over PRE_MIN, held at 86% until the page is ready. */
+export function preTarget(t: number, ready: boolean): number {
+  const k = clamp01(t / PRE_MIN)
+  const e = 1 - Math.pow(1 - k, 2.2)
+  return ready ? e : Math.min(e, 0.86)
+}
+
+/** The counter's three digits. */
+export function preCount(p: number): string {
+  const n = Math.round(clamp01(p) * 100)
+  return (n < 10 ? "00" : n < 100 ? "0" : "") + n
+}
+
+/** easeOutCubic, for the counters. */
+export function easeOut(t: number): number {
+  const u = 1 - clamp01(t)
+  return 1 - u * u * u
+}
+
+/** The queue card's rows for phase k (it cycles 0..2): the flagged row is approved, worked, shipped. */
+export function queueStates(k: number): string[] {
+  const p = ((k % 3) + 3) % 3
+  return p === 0 ? ["done", "done", "flag", "wait"] : p === 1 ? ["done", "done", "work", "wait"] : ["done", "done", "done", "work"]
+}
+
+/** The queue's next phase when the visitor signs off the flagged row: straight to "work", never skipping a state. */
+export function signOff(k: number): number {
+  return ((k % 3) + 3) % 3 === 0 ? k + 1 : k
+}
+
+/** Fill of step i (of n) at read progress p: the rail lights the steps one after another, in reading order. */
+export function stepFill(p: number, i: number, n: number): number {
+  return clamp01(p * n - i)
+}
+
+/** The section the reader is in: the last one whose top has passed 40% of the screen, or -1 above the first. */
+export function activeSection(tops: number[], vh: number): number {
+  let a = -1
+  for (let i = 0; i < tops.length; i++) if (tops[i] <= vh * 0.4) a = i
+  return a
+}
+
+/** A connector between two points: a horizontal S-curve, or a vertical one when the diagram is stacked. */
+export function connector(x1: number, y1: number, x2: number, y2: number, vertical: boolean): string {
+  const r = (n: number) => Math.round(n * 10) / 10
+  if (vertical) {
+    const m = (y2 - y1) / 2
+    return "M" + r(x1) + " " + r(y1) + "C" + r(x1) + " " + r(y1 + m) + " " + r(x2) + " " + r(y2 - m) + " " + r(x2) + " " + r(y2)
+  }
+  const m = (x2 - x1) / 2
+  return "M" + r(x1) + " " + r(y1) + "C" + r(x1 + m) + " " + r(y1) + " " + r(x2 - m) + " " + r(y2) + " " + r(x2) + " " + r(y2)
+}
+
+/** Heights of the hatched curve's bars, rising like an exponential. */
+export function hatch(n: number): number[] {
+  const out: number[] = []
+  for (let i = 0; i < n; i++) {
+    const t = i / (n - 1)
+    out.push(0.04 + 0.92 * (Math.exp(3.1 * t) - 1) / (Math.exp(3.1) - 1))
+  }
+  return out
+}
+// #endregion
+
+const reduced = () => typeof window !== "undefined" && !!window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches
+
+/* ---------------------------------------------------------------- icons */
+
+function Mark({ size = 22 }: { size?: number }) {
+  return (
+    <svg className="td-mark" width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M2.807 3.157 L2.563 3.400 L2.411 3.613 L2.228 4.070 L2.228 4.222 L2.198 4.253 L2.198 10.402 L2.228 10.432 L2.228 10.554 L2.259 10.584 L2.289 10.767 L2.533 11.193 L2.807 11.467 L2.989 11.589 L3.233 11.711 L3.416 11.741 L3.446 11.772 L3.598 11.772 L3.629 11.802 L9.778 11.802 L9.808 11.772 L9.960 11.772 L10.143 11.711 L10.569 11.467 L10.874 11.163 L11.026 10.919 L11.148 10.584 L11.148 10.463 L11.178 10.432 L11.178 4.192 L11.148 4.161 L11.148 4.040 L11.026 3.766 L11.026 3.705 L10.782 3.339 L10.539 3.126 L10.295 2.974 L10.234 2.974 L9.960 2.852 L9.626 2.822 L9.595 2.791 L6.673 2.791 L6.642 2.822 L6.003 2.822 L5.973 2.791 L5.820 2.791 L5.790 2.822 L3.872 2.791 L3.842 2.822 L3.598 2.822 L3.568 2.852 L3.324 2.883 L2.989 3.035 Z" fill="currentColor" />
+      <path d="M2.776 13.081 L2.350 13.537 L2.167 13.963 L2.137 14.268 L2.107 14.298 L2.107 20.539 L2.137 20.569 L2.137 20.691 L2.167 20.721 L2.167 20.813 L2.228 20.995 L2.411 21.300 L2.563 21.482 L2.868 21.726 L3.172 21.878 L3.355 21.909 L3.385 21.939 L3.568 21.939 L3.598 21.970 L9.900 21.970 L9.930 21.939 L10.234 21.909 L10.721 21.665 L11.056 21.330 L11.178 21.148 L11.330 20.782 L11.361 20.447 L11.391 20.417 L11.391 19.412 L11.361 19.382 L11.361 14.116 L11.330 14.085 L11.330 13.994 L11.269 13.811 L11.026 13.385 L10.630 13.020 L10.326 12.868 L10.143 12.837 L10.113 12.807 L9.991 12.807 L9.960 12.776 L3.537 12.776 L3.507 12.807 L3.233 12.837 Z" fill="currentColor" />
+      <path d="M13.005 13.081 L12.700 13.385 L12.578 13.568 L12.426 13.933 L12.396 14.207 L12.365 14.237 L12.365 20.508 L12.396 20.539 L12.396 20.691 L12.426 20.721 L12.426 20.813 L12.487 20.995 L12.761 21.422 L13.065 21.696 L13.492 21.909 L13.796 21.939 L13.826 21.970 L20.219 21.970 L20.250 21.939 L20.402 21.939 L20.524 21.878 L20.615 21.878 L21.011 21.665 L21.406 21.239 L21.559 20.935 L21.619 20.752 L21.619 20.630 L21.650 20.600 L21.650 14.237 L21.619 14.207 L21.589 13.933 L21.498 13.750 L21.498 13.689 L21.254 13.324 L21.041 13.111 L20.858 12.989 L20.615 12.868 L20.432 12.807 L20.280 12.807 L20.250 12.776 L13.735 12.776 L13.705 12.807 L13.583 12.807 L13.400 12.868 Z" fill="currentColor" />
+      <path d="M16.688 2.000 L16.505 2.061 L16.231 2.213 L12.122 6.323 L11.939 6.688 L11.939 6.810 L11.909 6.840 L11.909 7.205 L11.939 7.236 L11.939 7.327 L12.000 7.510 L12.122 7.723 L16.170 11.741 L16.566 11.924 L16.688 11.924 L16.718 11.954 L17.023 11.954 L17.053 11.924 L17.266 11.893 L17.540 11.741 L21.680 7.571 L21.802 7.327 L21.833 7.145 L21.863 7.114 L21.863 6.688 L21.833 6.658 L21.802 6.475 L21.650 6.170 L17.845 2.396 L17.814 2.396 L17.693 2.244 L17.388 2.061 L17.205 2.030 L17.175 2.000 Z" fill="currentColor" />
+    </svg>
+  )
+}
+
+function Arrow() {
+  return (
+    <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+      <path d="M1.5 6h8.2M6.6 2.6L10 6 6.6 9.4" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  )
+}
+
+function Check() {
+  return (
+    <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+      <path className="td-tick" pathLength={1} d="M2.4 6.3l2.4 2.3 4.8-5" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  )
+}
+
+function Glyph({ kind }: { kind: string }) {
+  const p = { fill: "none", stroke: "currentColor", strokeWidth: 1.4, strokeLinecap: "round" as const, strokeLinejoin: "round" as const }
+  if (kind === "brief")
+    return (<svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><rect x="1.5" y="3" width="11" height="8.5" rx="1.4" {...p} /><path d="M2 3.6l5 4 5-4" {...p} /></svg>)
+  if (kind === "file")
+    return (<svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M3 1.5h5l3 3v8H3z" {...p} /><path d="M8 1.5v3h3" {...p} /></svg>)
+  if (kind === "note")
+    return (<svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M2 2.5h10v7H6.5L3.5 12V9.5H2z" {...p} /></svg>)
+  if (kind === "design")
+    return (<svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><rect x="1.5" y="1.5" width="11" height="11" rx="1.5" {...p} /><path d="M1.5 5h11M5 5v7.5" {...p} /></svg>)
+  if (kind === "build")
+    return (<svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M4.5 3.5L1.5 7l3 3.5M9.5 3.5l3 3.5-3 3.5" {...p} /></svg>)
+  if (kind === "motion")
+    return (<svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M1.5 11c3 0 3.5-8 6-8s2.5 4 5 4" {...p} /></svg>)
+  return (<svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M2 7.5l3.2 3L12 3.5" {...p} /></svg>)
+}
+
+/* -------------------------------------------------------------- content */
+
+const NAV = [
+  ["Technology", "#td-flow"],
+  ["Process", "#td-steps"],
+  ["Architecture", "#td-numbers"],
+  ["Questions", "#td-faq"],
+] as const
+
+const QUEUE = [
+  { tag: "Agent 01 · Treasury", title: "Reserve 4,000 units", sub: { done: "Simulated · allocation accepted" } },
+  { tag: "Agent 02 · Liquidity", title: "Reserve 3,500 units", sub: { done: "Simulated · allocation accepted" } },
+  { tag: "Agent 03 · Payment", title: "Review 2,000-unit request", sub: { flag: "Awaiting your approval", work: "Checking resource limits", done: "Simulated · allocation accepted" } },
+  { tag: "Agent 04 · Rebalance", title: "Request 3,000 units", sub: { wait: "Awaiting capacity", work: "500 allocated · 2,500 deferred" } },
+] as const
+
+const CLIENTS = ["Robinhood Chain", "Intent Engine", "Resource Ledger", "Conflict Resolution", "Smart Accounts", "Execution Policies", "Resource Reservation", "Settlement"]
+
+const STATEMENT =
+  "Intelligence is independent. Execution must be coordinated. Tactord is designed to give autonomous financial systems a shared view of resources, dependencies and execution constraints before capital is committed onchain."
+
+const LEFT = [
+  { kind: "brief", tag: "Agent 01", title: "Treasury allocation" },
+  { kind: "file", tag: "Agent 02", title: "Liquidity provision" },
+  { kind: "note", tag: "Agent 03", title: "Payment instruction" },
+] as const
+
+const RIGHT = [
+  { kind: "design", title: "Intent Engine", sub: "Normalize action requests" },
+  { kind: "build", title: "Resource Ledger", sub: "Reserve available capacity" },
+  { kind: "motion", title: "Conflict Resolver", sub: "Evaluate constraints" },
+  { kind: "ship", title: "Execution Coordinator", sub: "Sequence authorized actions" },
+] as const
+
+const STEPS = [
+  { label: "01 / Intent", title: "Translate intent into constraints", body: "Agents submit structured requests with resource requirements, expiry, priorities and dependencies. The engine evaluates them against the applicable policy." },
+  { label: "02 / Reserve", title: "Reserve before committing", body: "A shared ledger accounts for available capacity and existing reservations. Requests must fit within the resource budget before advancing." },
+  { label: "03 / Resolve", title: "Resolve competing actions", body: "Conflicting requests are deferred or reordered. Partial allocation is allowed only when an intent explicitly permits it." },
+  { label: "04 / Execute", title: "Coordinate authorized execution", body: "The proposed enforcement layer checks permissions and current state, sequences eligible actions and records settlement outcomes." },
+] as const
+
+const STATS = [
+  { to: 4, suffix: "", label: "coordination modules" },
+  { to: 1, suffix: "", label: "shared resource ledger" },
+  { to: 0, suffix: "", label: "overallocated units in the local model" },
+] as const
+
+const FAQ = [
+  { q: "What is Tactord?", a: "Tactord is a proposed coordination infrastructure for autonomous financial systems, designed to resolve shared-resource conflicts before onchain execution." },
+  { q: "What is CRE?", a: "Coordinated Resource Execution is the proposed mechanism for intent processing, resource reservation, conflict resolution and authorized execution sequencing." },
+  { q: "Which network is Tactord designed for?", a: "Robinhood Chain is the intended settlement environment. Smart account enforcement and network integrations are planned, not deployed in this preview." },
+  { q: "Can I execute real transactions here?", a: "No. The interactive workspace is a deterministic local simulation. It does not connect a wallet, transfer funds or run autonomous agents. The preview illustrates intended behavior." },
+] as const
+
+const FOOT = [
+  ["Technology", [["Architecture", "#td-flow"], ["CRE process", "#td-steps"], ["Resource model", "#td-numbers"], ["Workspace", "#td-workspace"]]],
+  ["Resources", [["Overview", "#td-statement"], ["Questions", "#td-faq"]]],
+  ["Project", [["Thesis", "#td-statement"], ["Development preview", "#td-cta"]]],
+] as const
+
+/* ---------------------------------------------------------- small parts */
+
+function Btn({ href, children, dark = false, onClick }: { href: string; children: React.ReactNode; dark?: boolean; onClick?: () => void }) {
+  return (
+    <a className={"td-btn" + (dark ? " td-btn-dark" : "")} href={href} onClick={onClick}>
+      <span className="td-btn-l">{children}</span>
+      <span className="td-btn-a"><Arrow /></span>
+    </a>
+  )
+}
+
+function CountUp({ to, suffix, run }: { to: number; suffix: string; run: boolean }) {
+  const [v, setV] = React.useState(0)
+  React.useEffect(() => {
+    if (!run) return
+    if (reduced()) { setV(to); return }
+    let raf = 0
+    const t0 = performance.now()
+    const tick = (t: number) => {
+      const k = easeOut((t - t0) / 2200)
+      setV(Math.round(to * k))
+      if (k < 1) raf = requestAnimationFrame(tick)
+    }
+    raf = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(raf)
+  }, [run, to])
+  return (
+    <span className="td-count">
+      <span className="td-count-size" aria-hidden="true">{to + suffix}</span>
+      <span className="td-count-val">{v + suffix}</span>
+    </span>
+  )
+}
+
+/* ------------------------------------------------------------ hero room */
+
+function Room() {
+  // A perspective room: nested frames around one vanishing point, joined at the corners, with floor rungs.
+  const W = 1440, H = 700, vx = 720, vy = 250
+  const frames = [0.16, 0.3, 0.5, 0.76, 1.08]
+  const box = (s: number) => {
+    const x0 = vx - vx * s * 1.05, x1 = vx + vx * s * 1.05, y0 = vy - vy * s * 1.25, y1 = vy + (H - vy) * s
+    return "M" + x0 + " " + y0 + "H" + x1 + "V" + y1 + "H" + x0 + "Z"
+  }
+  const rays: string[] = []
+  const far = 1.08, near = 0.16
+  const fx = (s: number, k: number) => vx + (k * 2 - 1) * vx * s * 1.05
+  for (let k = 0; k <= 8; k++) {
+    const t = k / 8
+    rays.push("M" + fx(near, t) + " " + (vy + (H - vy) * near) + "L" + fx(far, t) + " " + (vy + (H - vy) * far))
+  }
+  for (const c of [[-1, -1], [1, -1]]) {
+    rays.push("M" + (vx + c[0] * vx * near * 1.05) + " " + (vy - vy * near * 1.25) + "L" + (vx + c[0] * vx * far * 1.05) + " " + (vy - vy * far * 1.25))
+  }
+  const rungs = [0.24, 0.31, 0.4, 0.51, 0.65, 0.82, 1].map((t) => "M0 " + (vy + (H - vy) * t * t) + "H" + W)
+  return (
+    <svg className="td-room" viewBox={"0 0 " + W + " " + H} preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+      <g className="td-arcs">
+        {[240, 380, 540, 720].map((r, i) => (
+          <circle key={r} cx={vx} cy={90} r={r} pathLength={1} style={{ ["--d" as string]: 0.2 + i * 0.12 + "s" }} />
+        ))}
+      </g>
+      <g className="td-grid">
+        {frames.map((s, i) => (<path key={s} d={box(s)} pathLength={1} style={{ ["--d" as string]: 0.3 + i * 0.1 + "s" }} />))}
+        {rays.map((d, i) => (<path key={i} d={d} pathLength={1} style={{ ["--d" as string]: 0.5 + i * 0.04 + "s" }} />))}
+        {rungs.map((d, i) => (<path key={d} d={d} pathLength={1} style={{ ["--d" as string]: 0.7 + i * 0.06 + "s" }} />))}
+      </g>
+    </svg>
+  )
+}
+
+function Ghost({ variant }: { variant: number }) {
+  return (
+    <div className={"td-ghost td-ghost-" + variant} aria-hidden="true">
+      <div className="td-ghost-in">
+        <i className="td-ghost-bar" />
+        <i className="td-ghost-line" style={{ width: "62%" }} />
+        <i className="td-ghost-line" style={{ width: "44%" }} />
+        <i className="td-ghost-line" style={{ width: "54%" }} />
+        {variant === 1 ? <i className="td-ghost-sq" /> : null}
+        {variant === 0 || variant === 3 || variant === 5 ? <i className="td-ghost-glow" /> : null}
+        <i className="td-ghost-stand" />
+      </div>
+    </div>
+  )
+}
+
+function Queue() {
+  // The flagged row waits for the visitor: "Approve" moves it on at once, and the queue never changes under the pointer.
+  const [k, setK] = React.useState(0)
+  const [mine, setMine] = React.useState(false)
+  const hold = React.useRef(false)
+  const card = React.useRef(null as HTMLDivElement | null)
+  React.useEffect(() => {
+    // once the visitor has signed off, their row stays shipped: the queue settles instead of looping back to the flag
+    if (reduced() || (mine && ((k % 3) + 3) % 3 === 2)) return
+    let id = 0
+    // only the flagged state waits: its button must not vanish from under a pointer or a focused key
+    const waits = queueStates(k)[2] === "flag"
+    const step = () => {
+      if (waits && hold.current) { id = window.setTimeout(step, 500); return }
+      setK((n) => n + 1)
+    }
+    id = window.setTimeout(step, 3400)
+    return () => window.clearTimeout(id)
+  }, [k, mine])
+  const st = queueStates(k)
+  const flagged = st[2] === "flag"
+  const sign = () => {
+    setMine(true)
+    // reduced motion has no cycle to finish the work, so the row ships at once
+    setK((n) => (reduced() ? signOff(n) + 1 : signOff(n)))
+    // the button goes disabled, so focus moves to the card; preventScroll, or the page jumps to bring the card into view
+    card.current?.focus({ preventScroll: true })
+  }
+  return (
+    <div
+      ref={card}
+      tabIndex={-1}
+      className={"td-queue" + (k > 0 ? " is-live" : "")}
+      role="group"
+      aria-label="Illustrative resource queue"
+      onPointerEnter={(e) => { if (e.pointerType === "mouse") hold.current = true }}
+      onPointerLeave={() => { hold.current = false }}
+      onFocus={() => { hold.current = true }}
+      onBlur={() => { hold.current = false }}
+    >
+      <div className="td-queue-head">
+        <span className="td-mono"><i className="td-dot-grey" />Intent queue</span>
+        <span className="td-mono td-live"><i className="td-dot-live" />{mine ? "Approved in demo" : "Local simulation"}</span>
+      </div>
+      <ul className="td-queue-list">
+        {QUEUE.map((row, i) => {
+          const s = st[i]
+          const sub = i === 2 && s === "done" && mine ? "Simulated · approved by you" : (row.sub as Record<string, string>)[s] ?? ""
+          return (
+            <li key={row.tag} className={"td-row td-row-" + s} style={{ ["--d" as string]: 1.15 + i * 0.14 + "s" }}>
+              <span className="td-row-ic">{s === "done" ? <Check /> : s === "flag" ? <i className="td-flag" /> : s === "work" ? <i className="td-spin" /> : <i className="td-wait" />}</span>
+              <span className="td-row-tx">
+                <span className="td-row-top">
+                  <span className="td-mono td-row-tag">{row.tag}</span>
+                  {i === 2 ? (
+                    <button type="button" className="td-sign td-mono" disabled={!flagged} aria-hidden={flagged ? undefined : true} onClick={sign}>
+                      Approve
+                    </button>
+                  ) : null}
+                </span>
+                <span className="td-row-title">{row.title}</span>
+                <span className="td-row-sub" key={s}>{sub}</span>
+              </span>
+            </li>
+          )
+        })}
+      </ul>
+      <span className="td-sr" role="status">{mine && st[2] === "work" ? "Approved. " + QUEUE[2].sub.work + "." : ""}</span>
+    </div>
+  )
+}
+
+/* -------------------------------------------------------------- diagram */
+
+type Wire = { id: string; d: string; delay: number; px: number; py: number }
+
+function Diagram({ onLine }: { onLine: (y: number) => void }) {
+  const box = React.useRef(null as HTMLDivElement | null)
+  const hub = React.useRef(null as HTMLDivElement | null)
+  const lefts = React.useRef([] as (HTMLElement | null)[])
+  const rights = React.useRef([] as (HTMLElement | null)[])
+  const [wires, setWires] = React.useState([] as Wire[])
+  const [size, setSize] = React.useState({ w: 1000, h: 400 })
+  const [hot, setHot] = React.useState("")
+  const uid = React.useId().replace(/[^a-zA-Z0-9]/g, "")
+
+  useIso(() => {
+    const el = box.current
+    if (!el) return
+    // Layout boxes from offsets, so the hub's pop-in scale and the cards' rise never skew the wires.
+    const at = (n: HTMLElement) => {
+      let x = 0, y = 0
+      let c: HTMLElement | null = n
+      while (c && c !== el) { x += c.offsetLeft; y += c.offsetTop; c = c.offsetParent as HTMLElement | null }
+      return { left: x, top: y, right: x + n.offsetWidth, bottom: y + n.offsetHeight, width: n.offsetWidth, height: n.offsetHeight }
+    }
+    const measure = () => {
+      const b = { left: 0, top: 0, width: el.offsetWidth, height: el.offsetHeight }
+      const h = hub.current ? at(hub.current) : null
+      if (!h || b.width < 10) return
+      const firstL = lefts.current[0] ? at(lefts.current[0]) : null
+      const vertical = !firstL || firstL.right > h.left
+      const out: Wire[] = []
+      lefts.current.forEach((n, i) => {
+        if (!n) return
+        const r = at(n)
+        const d = vertical
+          ? connector(r.left + r.width / 2 - b.left, r.bottom - b.top, h.left + h.width / 2 - b.left, h.top - b.top, true)
+          : connector(r.right - b.left, r.top + r.height / 2 - b.top, h.left - b.left, h.top + h.height / 2 - b.top, false)
+        out.push({ id: "L" + i, d, delay: i * 0.12, px: vertical ? r.left + r.width / 2 : r.right, py: vertical ? r.bottom : r.top + r.height / 2 })
+      })
+      rights.current.forEach((n, i) => {
+        if (!n) return
+        const r = at(n)
+        const d = vertical
+          ? connector(h.left + h.width / 2 - b.left, h.bottom - b.top, r.left + r.width / 2 - b.left, r.top - b.top, true)
+          : connector(h.right - b.left, h.top + h.height / 2 - b.top, r.left - b.left, r.top + r.height / 2 - b.top, false)
+        out.push({ id: "R" + i, d, delay: 0.55 + i * 0.12, px: vertical ? r.left + r.width / 2 : r.left, py: vertical ? r.top : r.top + r.height / 2 })
+      })
+      setSize({ w: Math.round(b.width), h: Math.round(b.height) })
+      // The full-width rule sits in the section, level with the hub's centre.
+      let top = 0
+      let c: HTMLElement | null = el
+      const sec = el.closest(".td-flow")
+      while (c && c !== sec) { top += c.offsetTop; c = c.offsetParent as HTMLElement | null }
+      onLine(vertical || !sec ? -1 : Math.round(top + h.top + h.height / 2))
+      setWires(out)
+    }
+    measure()
+    const ro = new ResizeObserver(measure)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [onLine])
+
+  return (
+    <div className="td-diagram" data-r="" ref={box} onPointerLeave={() => setHot("")}>
+      <svg className="td-wires" width={size.w} height={size.h} viewBox={"0 0 " + size.w + " " + size.h} aria-hidden="true">
+        {wires.map((w) => (
+          <path key={w.id} id={uid + w.id} d={w.d} pathLength={1} className={"td-wire" + (hot === w.id ? " is-hot" : "")} style={{ ["--d" as string]: 0.35 + w.delay + "s" }} />
+        ))}
+        {wires.map((w) => (
+          <circle key={w.id} className="td-port" cx={w.px} cy={w.py} r="3.5" style={{ ["--d" as string]: 1.2 + w.delay + "s" }} />
+        ))}
+        <g className="td-pulses">
+          {wires.map((w, i) => (
+            <circle key={w.id} r="3">
+              <animateMotion dur="2.8s" begin={(w.id[0] === "L" ? 1.4 : 2.6) + (i % 4) * 0.35 + "s"} repeatCount="indefinite" keyPoints="0;1" keyTimes="0;1" calcMode="spline" keySplines=".45 0 .25 1">
+                <mpath href={"#" + uid + w.id} />
+              </animateMotion>
+            </circle>
+          ))}
+        </g>
+      </svg>
+      <div className="td-dcol td-dcol-l">
+        {LEFT.map((c, i) => (
+          <div key={c.title} className="td-node" ref={(n) => { lefts.current[i] = n }} onPointerEnter={() => setHot("L" + i)} style={{ ["--d" as string]: 0.2 + i * 0.1 + "s" }}>
+            <span className="td-node-ic td-node-ic-g"><Glyph kind={c.kind} /></span>
+            <span className="td-node-tx"><span className="td-mono td-node-tag">{c.tag}</span><span className="td-node-title">{c.title}</span></span>
+          </div>
+        ))}
+      </div>
+      <div className="td-dhub">
+        <div className="td-hub" ref={hub}><span className="td-hub-ring" /><Mark size={30} /></div>
+        <div className="td-hub-chips" aria-label="Intent, reserve, resolve">
+          {["Intent", "Reserve", "Resolve"].map((c, i) => (<span key={c} className="td-chip td-mono" style={{ ["--i" as string]: i }}><i className="td-chip-dot" />{c}</span>))}
+        </div>
+      </div>
+      <div className="td-dcol td-dcol-r">
+        {RIGHT.map((c, i) => (
+          <div key={c.title} className="td-node" ref={(n) => { rights.current[i] = n }} onPointerEnter={() => setHot("R" + i)} style={{ ["--d" as string]: 0.8 + i * 0.1 + "s" }}>
+            <span className="td-node-ic"><Glyph kind={c.kind} /></span>
+            <span className="td-node-tx"><span className="td-node-title">{c.title}</span><span className="td-node-sub">{c.sub}</span></span>
+            <span className="td-node-ok"><Check /></span>
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+/* ------------------------------------------------------------ preloader */
+
+const PRE_TILES = 20
+
+function Preloader({ height, out, markRef, countRef, barRef, flight }: {
+  height: string
+  out: boolean
+  markRef: React.Ref<HTMLDivElement>
+  countRef: React.Ref<HTMLSpanElement>
+  barRef: React.Ref<HTMLDivElement>
+  flight: React.CSSProperties
+}) {
+  return (
+    <div className={"td-pre" + (out ? " is-out" : "")} style={{ height }} role="status" aria-label="Loading">
+      <div className="td-pre-field" aria-hidden="true">
+        <i className="td-pre-grid" />
+        <i className="td-pre-glow" />
+        <div className="td-pre-bar" ref={barRef}>
+          {Array.from({ length: PRE_TILES }, (_, i) => (<i key={i} />))}
+        </div>
+        <p className="td-pre-cap td-mono"><span>Initializing Tactord</span></p>
+        <p className="td-pre-num"><span ref={countRef}>000</span></p>
+      </div>
+      <div className="td-pre-mark" ref={markRef} style={flight} aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="96" height="96">
+          <path className="td-pt td-pt-0" d="M2.807 3.157 L2.563 3.400 L2.411 3.613 L2.228 4.070 L2.228 4.222 L2.198 4.253 L2.198 10.402 L2.228 10.432 L2.228 10.554 L2.259 10.584 L2.289 10.767 L2.533 11.193 L2.807 11.467 L2.989 11.589 L3.233 11.711 L3.416 11.741 L3.446 11.772 L3.598 11.772 L3.629 11.802 L9.778 11.802 L9.808 11.772 L9.960 11.772 L10.143 11.711 L10.569 11.467 L10.874 11.163 L11.026 10.919 L11.148 10.584 L11.148 10.463 L11.178 10.432 L11.178 4.192 L11.148 4.161 L11.148 4.040 L11.026 3.766 L11.026 3.705 L10.782 3.339 L10.539 3.126 L10.295 2.974 L10.234 2.974 L9.960 2.852 L9.626 2.822 L9.595 2.791 L6.673 2.791 L6.642 2.822 L6.003 2.822 L5.973 2.791 L5.820 2.791 L5.790 2.822 L3.872 2.791 L3.842 2.822 L3.598 2.822 L3.568 2.852 L3.324 2.883 L2.989 3.035 Z" fill="currentColor" />
+          <path className="td-pt td-pt-1" d="M2.776 13.081 L2.350 13.537 L2.167 13.963 L2.137 14.268 L2.107 14.298 L2.107 20.539 L2.137 20.569 L2.137 20.691 L2.167 20.721 L2.167 20.813 L2.228 20.995 L2.411 21.300 L2.563 21.482 L2.868 21.726 L3.172 21.878 L3.355 21.909 L3.385 21.939 L3.568 21.939 L3.598 21.970 L9.900 21.970 L9.930 21.939 L10.234 21.909 L10.721 21.665 L11.056 21.330 L11.178 21.148 L11.330 20.782 L11.361 20.447 L11.391 20.417 L11.391 19.412 L11.361 19.382 L11.361 14.116 L11.330 14.085 L11.330 13.994 L11.269 13.811 L11.026 13.385 L10.630 13.020 L10.326 12.868 L10.143 12.837 L10.113 12.807 L9.991 12.807 L9.960 12.776 L3.537 12.776 L3.507 12.807 L3.233 12.837 Z" fill="currentColor" />
+          <path className="td-pt td-pt-2" d="M13.005 13.081 L12.700 13.385 L12.578 13.568 L12.426 13.933 L12.396 14.207 L12.365 14.237 L12.365 20.508 L12.396 20.539 L12.396 20.691 L12.426 20.721 L12.426 20.813 L12.487 20.995 L12.761 21.422 L13.065 21.696 L13.492 21.909 L13.796 21.939 L13.826 21.970 L20.219 21.970 L20.250 21.939 L20.402 21.939 L20.524 21.878 L20.615 21.878 L21.011 21.665 L21.406 21.239 L21.559 20.935 L21.619 20.752 L21.619 20.630 L21.650 20.600 L21.650 14.237 L21.619 14.207 L21.589 13.933 L21.498 13.750 L21.498 13.689 L21.254 13.324 L21.041 13.111 L20.858 12.989 L20.615 12.868 L20.432 12.807 L20.280 12.807 L20.250 12.776 L13.735 12.776 L13.705 12.807 L13.583 12.807 L13.400 12.868 Z" fill="currentColor" />
+          <path className="td-pt td-pt-3" d="M16.688 2.000 L16.505 2.061 L16.231 2.213 L12.122 6.323 L11.939 6.688 L11.939 6.810 L11.909 6.840 L11.909 7.205 L11.939 7.236 L11.939 7.327 L12.000 7.510 L12.122 7.723 L16.170 11.741 L16.566 11.924 L16.688 11.924 L16.718 11.954 L17.023 11.954 L17.053 11.924 L17.266 11.893 L17.540 11.741 L21.680 7.571 L21.802 7.327 L21.833 7.145 L21.863 7.114 L21.863 6.688 L21.833 6.658 L21.802 6.475 L21.650 6.170 L17.845 2.396 L17.814 2.396 L17.693 2.244 L17.388 2.061 L17.205 2.030 L17.175 2.000 Z" fill="currentColor" />
+        </svg>
+      </div>
+    </div>
+  )
+}
+
+/* ---------------------------------------------------------------- steps */
+
+function StepIcon({ i }: { i: number }) {
+  // Drawn strokes carry a class: Chrome does not restyle a [pathLength] attribute match when an ancestor's class changes.
+  const s = { pathLength: 1, className: "td-dr" }
+  if (i === 0)
+    return (
+      <svg viewBox="0 0 160 120" aria-hidden="true">
+        <g className="td-spinslow"><circle cx="80" cy="60" r="44" {...s} /><circle cx="124" cy="60" r="3" className="td-ic-red" /></g>
+        <path d="M66 44h28M66 54h28M66 64h28M66 74h18" {...s} />
+        <circle cx="80" cy="60" r="27" strokeDasharray="2 5" className="td-ic-soft" />
+      </svg>
+    )
+  if (i === 1)
+    return (
+      <svg viewBox="0 0 160 120" aria-hidden="true">
+        <path d="M14 72L46 72L66 48L86 76L106 52L146 52" {...s} />
+        <circle cx="66" cy="48" r="3.5" className="td-ic-red" /><circle cx="86" cy="76" r="3.5" /><circle cx="106" cy="52" r="3.5" className="td-ic-red" />
+        <path d="M14 92H146" className="td-ic-soft" strokeDasharray="2 5" />
+      </svg>
+    )
+  if (i === 2)
+    return (
+      <svg viewBox="0 0 160 120" aria-hidden="true">
+        {[0, 1, 2].map((k) => (
+          <path key={k} pathLength={1} className={"td-dr td-layer td-layer-" + k} d={"M80 " + (26 + k * 20) + "L130 " + (50 + k * 20) + "L80 " + (74 + k * 20) + "L30 " + (50 + k * 20) + "Z"} />
+        ))}
+        <circle cx="130" cy="50" r="3" className="td-ic-red" />
+      </svg>
+    )
+  return (
+    <svg viewBox="0 0 160 120" aria-hidden="true">
+      <path d="M20 100H52V80H78V60H104V40H130V20" {...s} />
+      <path d="M20 108H140" className="td-ic-soft" strokeDasharray="2 5" />
+      {[[52, 80], [78, 60], [104, 40]].map(([x, y]) => (<circle key={x} cx={x} cy={y} r="3" />))}
+      <circle cx="130" cy="20" r="3.5" className="td-ic-red" />
+    </svg>
+  )
+}
+
+/* ------------------------------------------------------------- template */
+
+function Workspace() {
+  const [balance, setBalance] = React.useState(10000)
+  const [requests, setRequests] = React.useState([4000, 3500, 2000, 3000])
+  const [priority, setPriority] = React.useState("treasury")
+  const [partial, setPartial] = React.useState(true)
+  const [result, setResult] = React.useState<number[] | null>(null)
+  const names = ["Treasury", "Liquidity", "Payment", "Rebalance"]
+  const requested = requests.reduce((a,b) => a+b,0)
+  const used = result?.reduce((a,b) => a+b,0) ?? 0
+  const fmt = (n:number) => n.toLocaleString("en-US")
+  const run = () => {
+    let remaining = balance
+    const output = [0,0,0,0]
+    const order = priority === "payment" ? [2,0,1,3] : priority === "smallest" ? [0,1,2,3].sort((a,b) => requests[a]-requests[b]) : [0,1,2,3]
+    for (const i of order) {
+      output[i] = requests[i] <= remaining ? requests[i] : partial ? remaining : 0
+      remaining -= output[i]
+    }
+    setResult(output)
+  }
+  return <section id="td-workspace" className="td-workspace td-flow">
+    <div className="td-wrap">
+      <p className="td-eyebrow td-mono" data-r="">Interactive workspace / Local simulation</p>
+      <h2 className="td-h2" data-r="">Coordinate a shared resource.</h2>
+      <div className="td-ws" data-r="">
+        <div className="td-ws-top td-mono"><span>CRE / Session 001</span><span>Local model</span></div>
+        <div className="td-ws-body">
+          <div className="td-ws-settings">
+            <label>Available capital (units)<input type="number" min="0" max="1000000" value={balance} onChange={e=>{setBalance(Math.min(1000000,Math.max(0,Math.floor(Number(e.target.value)||0))));setResult(null)}} /></label>
+            <label>Execution priority<select value={priority} onChange={e=>{setPriority(e.target.value);setResult(null)}}><option value="treasury">Treasury first</option><option value="payment">Payments first</option><option value="smallest">Smallest request first</option></select></label>
+          </div>
+          <label className="td-ws-check"><input type="checkbox" checked={partial} onChange={e=>{setPartial(e.target.checked);setResult(null)}}/> Allow partial allocation for these example intents</label>
+          {names.map((n,i)=><div className="td-ws-row" key={n}><div><span className="td-mono">Agent 0{i+1}</span><strong>{n}</strong></div><label><span className="td-sr">{n} requested units</span><input type="number" min="0" max="1000000" value={requests[i]} onChange={e=>{setRequests(old=>old.map((v,j)=>i===j?Math.min(1000000,Math.max(0,Math.floor(Number(e.target.value)||0))):v));setResult(null)}}/></label><div className="td-ws-track"><i style={{width:(requests[i]&&result?result[i]/requests[i]*100:0)+"%"}}/></div><span>{result?fmt(result[i])+" allocated":"Pending"}</span></div>)}
+          <div className="td-ws-metrics"><div><small>Requested</small><strong>{fmt(requested)}</strong></div><div><small>Allocated</small><strong>{result?fmt(used):"—"}</strong></div><div><small>Deferred</small><strong>{result?fmt(requested-used):"—"}</strong></div><div><small>Remaining</small><strong>{result?fmt(balance-used):"—"}</strong></div></div>
+          <div className="td-ws-actions"><button type="button" onClick={run}>Simulate allocation</button><button type="button" onClick={()=>{setBalance(10000);setRequests([4000,3500,2000,3000]);setPriority("treasury");setPartial(true);setResult(null)}}>Reset</button></div>
+          <p className="td-ws-note" aria-live="polite">{result?"Plan computed: allocation stays within the available resource budget. No transaction was sent.":"Adjust the requests and run the local model. No wallet or funds are involved."}</p>
+        </div>
+      </div>
+    </div>
+  </section>
+}
+
+export default function TactordTemplate({
+  height = "100svh",
+  brand = "Tactord",
+  preloader = true,
+  className,
+  style,
+}: TactordTemplateProps) {
+  const root = React.useRef(null as HTMLDivElement | null)
+  const stmt = React.useRef(null as HTMLParagraphElement | null)
+  const words = React.useRef([] as (HTMLSpanElement | null)[])
+  const cta = React.useRef(null as HTMLDivElement | null)
+  const menuBtn = React.useRef(null as HTMLButtonElement | null)
+  const menuPanel = React.useRef(null as HTMLDivElement | null)
+  const [menu, setMenu] = React.useState(false)
+  const [open, setOpen] = React.useState(0)
+  const [statsIn, setStatsIn] = React.useState(false)
+  const [lineY, setLineY] = React.useState(-1)
+  const [pre, setPre] = React.useState(preloader ? "load" : "off")
+  const [flight, setFlight] = React.useState({} as React.CSSProperties)
+  const preMark = React.useRef(null as HTMLDivElement | null)
+  const preCountEl = React.useRef(null as HTMLSpanElement | null)
+  const preBar = React.useRef(null as HTMLDivElement | null)
+  const navMark = React.useRef(null as HTMLSpanElement | null)
+  const navLinks = React.useRef([] as (HTMLAnchorElement | null)[])
+  const [sec, setSec] = React.useState(-1)
+  const [ind, setInd] = React.useState({ x: 0, w: 0 })
+  const [stuck, setStuck] = React.useState(false)
+  const workspace = "#td-workspace"
+  const statement = STATEMENT.split(" ")
+
+  // Reveal on arrival: every [data-r] gets .is-in once, and the stats start counting.
+  React.useEffect(() => {
+    const el = root.current
+    if (!el) return
+    const items = Array.from(el.querySelectorAll("[data-r]"))
+    if (reduced() || typeof IntersectionObserver === "undefined") {
+      items.forEach((n) => n.classList.add("is-in"))
+      setStatsIn(true)
+      return
+    }
+    const io = new IntersectionObserver(
+      (es) => {
+        for (const e of es) {
+          if (!e.isIntersecting) continue
+          e.target.classList.add("is-in")
+          if ((e.target as HTMLElement).dataset.r === "stats") setStatsIn(true)
+          io.unobserve(e.target)
+        }
+      },
+      { rootMargin: "0px 0px -10% 0px", threshold: 0.12 },
+    )
+    items.forEach((n) => io.observe(n))
+    return () => io.disconnect()
+  }, [])
+
+  // One damped loop for the scroll-read statement, the hero parallax and the closing glow.
+  React.useEffect(() => {
+    const el = root.current
+    if (!el) return
+    const still = reduced()
+    let raf = 0
+    let last = 0
+    const cur = { read: still ? 1 : 0, steps: still ? 1 : 0, px: 0, py: 0, gx: 0.24, gy: 0.3 }
+    const tgt = { read: still ? 1 : 0, steps: still ? 1 : 0, px: 0, py: 0, gx: 0.24, gy: 0.3 }
+    const cols = Array.from(el.querySelectorAll(".td-col")) as HTMLElement[]
+    const colBox = el.querySelector(".td-cols")
+    const paint = () => {
+      const n = words.current.length
+      words.current.forEach((w, i) => { if (w) w.style.opacity = String(0.16 + 0.84 * wordInk(cur.read, i, n)) })
+      cols.forEach((c, i) => {
+        const f = stepFill(cur.steps, i, cols.length)
+        c.style.setProperty("--k", f.toFixed(4))
+        c.classList.toggle("is-lit", f > 0.98)
+      })
+      el.style.setProperty("--td-px", cur.px.toFixed(4))
+      el.style.setProperty("--td-py", cur.py.toFixed(4))
+      cta.current?.style.setProperty("--td-gx", (cur.gx * 100).toFixed(2) + "%")
+      cta.current?.style.setProperty("--td-gy", (cur.gy * 100).toFixed(2) + "%")
+    }
+    const frame = (t: number) => {
+      const dt = last ? Math.min(0.05, (t - last) / 1000) : 0.016
+      last = t
+      let busy = false
+      for (const k of Object.keys(cur) as (keyof typeof cur)[]) {
+        cur[k] = damp(cur[k], tgt[k], dt, k === "read" ? 0.28 : k === "steps" ? 0.4 : 0.55)
+        if (Math.abs(cur[k] - tgt[k]) > 0.0005) busy = true
+        else cur[k] = tgt[k]
+      }
+      paint()
+      raf = busy ? requestAnimationFrame(frame) : 0
+      if (!busy) last = 0
+    }
+    const kick = () => { if (!raf) raf = requestAnimationFrame(frame) }
+    const onScroll = () => {
+      const p = stmt.current
+      if (p && !still) {
+        const r = p.getBoundingClientRect()
+        tgt.read = readProgress(r.top, r.bottom, window.innerHeight)
+      }
+      if (colBox && !still) {
+        const r = colBox.getBoundingClientRect()
+        tgt.steps = readProgress(r.top, r.bottom, window.innerHeight)
+      }
+      kick()
+    }
+    const onMove = (e: PointerEvent) => {
+      if (still || e.pointerType !== "mouse") return
+      tgt.px = e.clientX / window.innerWidth * 2 - 1
+      tgt.py = e.clientY / window.innerHeight * 2 - 1
+      const c = cta.current?.getBoundingClientRect()
+      if (c && e.clientY > c.top && e.clientY < c.bottom) {
+        tgt.gx = clamp01((e.clientX - c.left) / c.width)
+        tgt.gy = clamp01((e.clientY - c.top) / c.height)
+      }
+      kick()
+    }
+    onScroll()
+    paint()
+    window.addEventListener("scroll", onScroll, { passive: true })
+    window.addEventListener("resize", onScroll)
+    window.addEventListener("pointermove", onMove, { passive: true })
+    return () => {
+      cancelAnimationFrame(raf)
+      window.removeEventListener("scroll", onScroll)
+      window.removeEventListener("resize", onScroll)
+      window.removeEventListener("pointermove", onMove)
+    }
+  }, [])
+
+  // Preloader: progress eases towards preTarget; at 100 the mark flies into the nav logo and the field opens into the frame.
+  useIso(() => {
+    if (pre !== "load") return
+    if (reduced()) { setPre("off"); return }
+    let raf = 0
+    let last = 0
+    let shown = 0
+    let lit = 0
+    const t0 = performance.now()
+    const fontsReady = () => !document.fonts || document.fonts.status === "loaded"
+    const tiles = preBar.current ? Array.from(preBar.current.children) : []
+    const tick = (t: number) => {
+      const dt = last ? Math.min(0.05, (t - last) / 1000) : 0.016
+      last = t
+      const ready = document.readyState === "complete" && fontsReady()
+      const target = preTarget((t - t0) / 1000, ready)
+      shown = damp(shown, target, dt, 0.12)
+      // the counter reads 100 from 0.995, so the hand-off starts on the frame it first shows 100 (no dead hold)
+      if (target >= 1 && shown >= 0.995) shown = 1
+      if (preCountEl.current) preCountEl.current.textContent = preCount(shown)
+      const on = Math.floor(shown * tiles.length + 0.0001)
+      for (; lit < on; lit++) tiles[lit].classList.add("is-on")
+      if (shown >= 1) {
+        const a = preMark.current?.getBoundingClientRect()
+        const b = navMark.current?.getBoundingClientRect()
+        if (a && b && a.width > 0) {
+          setFlight({
+            ["--fx" as string]: (b.left + b.width / 2 - (a.left + a.width / 2)).toFixed(1) + "px",
+            ["--fy" as string]: (b.top + b.height / 2 - (a.top + a.height / 2)).toFixed(1) + "px",
+            ["--fs" as string]: (b.width / a.width).toFixed(4),
+          })
+        }
+        setPre("out")
+        return
+      }
+      raf = requestAnimationFrame(tick)
+    }
+    raf = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(raf)
+  }, [pre])
+
+  React.useEffect(() => {
+    if (pre !== "out") return
+    const id = window.setTimeout(() => setPre("off"), 1500)
+    return () => window.clearTimeout(id)
+  }, [pre])
+
+  // Current section: one marker slides between the nav links as the reader moves down the page.
+  React.useEffect(() => {
+    const el = root.current
+    if (!el) return
+    let raf = 0
+    const read = () => {
+      raf = 0
+      const tops = NAV.map(([, h]) => {
+        const s = el.querySelector(h)
+        return s ? s.getBoundingClientRect().top : Infinity
+      })
+      setSec(activeSection(tops, window.innerHeight))
+      const nav = el.querySelector(".td-nav")
+      setStuck(!!nav && nav.getBoundingClientRect().top <= 0.5 && window.scrollY > 0)
+    }
+    const onScroll = () => { if (!raf) raf = requestAnimationFrame(read) }
+    read()
+    window.addEventListener("scroll", onScroll, { passive: true })
+    window.addEventListener("resize", onScroll)
+    return () => {
+      cancelAnimationFrame(raf)
+      window.removeEventListener("scroll", onScroll)
+      window.removeEventListener("resize", onScroll)
+    }
+  }, [])
+
+  useIso(() => {
+    const place = () => {
+      const a = sec >= 0 ? navLinks.current[sec] : null
+      // the mono caps carry trailing letter-spacing: end the bar on the last glyph, not after it
+      if (a && a.offsetWidth > 0) setInd({ x: a.offsetLeft, w: a.offsetWidth - (parseFloat(getComputedStyle(a).letterSpacing) || 0) })
+      else setInd((p) => ({ x: p.x, w: 0 }))
+    }
+    place()
+    window.addEventListener("resize", place)
+    return () => window.removeEventListener("resize", place)
+  }, [sec])
+
+  // Phone menu: Escape closes it and focus goes back to the button.
+  React.useEffect(() => {
+    if (!menu) return
+    menuPanel.current?.querySelector("a")?.focus()
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") { setMenu(false); menuBtn.current?.focus() }
+    }
+    window.addEventListener("keydown", onKey)
+    return () => window.removeEventListener("keydown", onKey)
+  }, [menu])
+
+  const bars = hatch(110)
+  const gid = "tdg" + React.useId().replace(/[^a-zA-Z0-9]/g, "")
+
+  return (
+    <div ref={root} className={"td-root" + (pre === "load" ? " is-loading" : "") + (pre !== "off" ? " is-pre" : "") + (className ? " " + className : "")} style={style} aria-busy={pre === "load" ? true : undefined}>
+      <style>{CSS + "\n.td-workspace{scroll-margin-top:72px}.td-ws{border:1px solid var(--td-line2);background:var(--td-card);margin-top:30px}.td-ws-top{display:flex;justify-content:space-between;gap:12px;padding:16px 20px;border-bottom:1px solid var(--td-line2);color:var(--td-mute)}.td-ws-body{padding:clamp(16px,3vw,32px)}.td-ws-settings{display:grid;grid-template-columns:1fr 1fr;gap:20px;margin-bottom:18px}.td-ws-settings label{display:grid;gap:8px;font-size:13px;color:var(--td-mute)}.td-ws input:not([type=checkbox]),.td-ws select{width:100%;padding:10px;border:1px solid var(--td-line2);background:var(--td-page);color:var(--td-ink);font:inherit;border-radius:0}.td-ws-check{display:flex;align-items:center;gap:9px;font-size:12px;color:var(--td-mute);margin:18px 0}.td-ws-check input{accent-color:var(--td-ink)}.td-ws-row{display:grid;grid-template-columns:1fr minmax(84px,1fr) 1.2fr minmax(80px,.7fr);align-items:center;gap:16px;padding:14px 0;border-top:1px solid var(--td-line);font-size:12px}.td-ws-row>div:first-child{display:grid;gap:5px}.td-ws-row .td-mono{font-size:9px;color:var(--td-mute)}.td-ws-track{height:8px;background:var(--td-line)}.td-ws-track i{display:block;height:100%;background:var(--td-ink);transition:width .6s var(--td-ease)}.td-ws-metrics{display:grid;grid-template-columns:repeat(4,1fr);border-top:1px solid var(--td-line2);padding:24px 0;gap:12px}.td-ws-metrics>div{display:grid;gap:8px}.td-ws-metrics small{color:var(--td-mute);font-size:11px}.td-ws-metrics strong{font-size:clamp(18px,3vw,30px);font-weight:500;font-variant-numeric:tabular-nums}.td-ws-actions{display:flex;gap:12px}.td-ws-actions button{padding:12px 18px;background:var(--td-ink);color:var(--td-page);font-size:12px}.td-ws-actions button+button{background:transparent;color:var(--td-ink);border:1px solid var(--td-line2)}.td-ws-note{font-size:12px!important;line-height:1.5!important;color:var(--td-mute);margin-top:14px!important}@media(max-width:600px){.td-ws-settings{grid-template-columns:1fr}.td-ws-row{grid-template-columns:1fr 1fr;gap:10px}.td-ws-metrics{grid-template-columns:1fr 1fr}}\n"}</style>
+      {pre !== "off" ? <Preloader height={height} out={pre === "out"} markRef={preMark} countRef={preCountEl} barRef={preBar} flight={flight} /> : null}
+      <div className="td-page">
+        <a className="td-strip" href={workspace}>
+          <span>Designed for Robinhood Chain · Development preview</span>
+          <Arrow />
+        </a>
+
+        <header className={"td-nav" + (stuck ? " is-stuck" : "")}>
+          <div className="td-wrap td-nav-in">
+            <a className="td-logo" href="#td-top" aria-label={brand + " home"}><span className="td-nav-mark" ref={navMark}><Mark /></span>{brand}</a>
+            <nav className="td-links" aria-label="Sections">
+              {NAV.map(([l, h], i) => (
+                <a key={l} ref={(n) => { navLinks.current[i] = n }} className={"td-link td-mono" + (sec === i ? " is-here" : "")} href={h} aria-current={sec === i ? "location" : undefined}>{l}</a>
+              ))}
+              <i className="td-ind" aria-hidden="true" style={{ width: ind.w, transform: "translateX(" + ind.x + "px)", opacity: ind.w ? 1 : 0 }} />
+            </nav>
+            <div className="td-nav-cta"><Btn href={workspace}>Open workspace</Btn></div>
+            <button ref={menuBtn} className="td-burger" type="button" aria-expanded={menu} aria-controls="td-menu" aria-label={menu ? "Close menu" : "Open menu"} onClick={() => setMenu((m) => !m)}>
+              <i /><i />
+            </button>
+          </div>
+          <div id="td-menu" ref={menuPanel} className={"td-menu" + (menu ? " is-open" : "")} hidden={!menu}>
+            {NAV.map(([l, h], i) => (<a key={l} className={"td-menu-link" + (sec === i ? " is-here" : "")} href={h} aria-current={sec === i ? "location" : undefined} onClick={() => setMenu(false)}>{l}</a>))}
+            <Btn href={workspace} onClick={() => setMenu(false)}>Open workspace</Btn>
+          </div>
+        </header>
+
+        <section id="td-top" className="td-hero" style={{ minHeight: height }}>
+          <Room />
+          <i className="td-ping" aria-hidden="true" />
+          <div className="td-par td-par-l" aria-hidden="true"><Ghost variant={4} /><Ghost variant={0} /><Ghost variant={1} /></div>
+          <div className="td-par td-par-r" aria-hidden="true"><Ghost variant={5} /><Ghost variant={2} /><Ghost variant={3} /></div>
+          <div className="td-hero-copy">
+            <h1 className="td-h1">
+              <span className="td-line"><span style={{ ["--d" as string]: "0.15s" }}>Independent</span> <span className="td-red" style={{ ["--d" as string]: "0.27s" }}>agents,</span></span>
+              <span className="td-line"><span style={{ ["--d" as string]: "0.39s" }}>coordinated execution.</span></span>
+            </h1>
+            <p className="td-sub">Tactord is designing infrastructure for resource allocation, conflict resolution and structured onchain execution.</p>
+            <div className="td-hero-cta"><Btn href={workspace}>Open workspace</Btn></div>
+          </div>
+          <div className="td-queue-wrap"><Queue /></div>
+        </section>
+
+        <section id="td-clients" className="td-clients" aria-label="Technology focus">
+          <div className="td-rule"><span className="td-mono">Architecture / Technology focus</span></div>
+          <div className="td-marquee">
+            {[0, 1].map((k) => (
+              <ul key={k} className="td-track" aria-hidden={k === 1 ? true : undefined}>
+                {CLIENTS.map((c, i) => (
+                  <li key={c} className="td-client"><span className={"td-client-mark td-cm-" + (i % 4)} />{c}</li>
+                ))}
+              </ul>
+            ))}
+          </div>
+        </section>
+
+        <section id="td-statement" className="td-statement">
+          <div className="td-wrap">
+            <p ref={stmt} className="td-say" aria-label={statement.join(" ")}>
+              {statement.map((w, i) => (
+                <span key={i} aria-hidden="true" ref={(n) => { words.current[i] = n }} className="td-word">{w + " "}</span>
+              ))}
+            </p>
+          </div>
+        </section>
+
+        <section id="td-flow" className="td-flow">
+          {lineY >= 0 ? <i className="td-hline" style={{ top: lineY }} aria-hidden="true" /> : null}
+          <div className="td-wrap">
+            <p className="td-eyebrow td-mono" data-r="">How CRE works</p>
+            <h2 className="td-h2" data-r="" style={{ ["--d" as string]: "0.08s" }}>From independent intent to coordinated action.</h2>
+            <div className="td-panel">
+              <div className="td-panel-head td-mono">
+                <span>01 / Intents arrive</span><span>02 / Coordination</span><span>03 / Execution plan</span>
+              </div>
+              <Diagram onLine={setLineY} />
+            </div>
+          </div>
+        </section>
+
+        <section id="td-steps" className="td-steps">
+          <div className="td-wrap">
+            <p className="td-eyebrow td-mono" data-r="">Inside the coordination engine</p>
+            <h2 className="td-h2" data-r="" style={{ ["--d" as string]: "0.08s" }}>Four stages before execution.</h2>
+            <ol className="td-cols">
+              {STEPS.map((s, i) => (
+                <li key={s.label} className="td-col" data-r="" style={{ ["--d" as string]: 0.1 + i * 0.12 + "s" }}>
+                  <span className="td-mono td-col-label">{s.label}</span>
+                  <span className="td-col-art"><StepIcon i={i} /></span>
+                  <span className="td-col-title">{s.title}</span>
+                  <span className="td-col-body">{s.body}</span>
+                </li>
+              ))}
+            </ol>
+          </div>
+        </section>
+
+        <section id="td-numbers" className="td-numbers">
+          <div className="td-wrap">
+            <div className="td-statcard" data-r="stats">
+              <svg className="td-curve" viewBox="0 0 1100 400" preserveAspectRatio="none" aria-hidden="true">
+                <defs>
+                  <linearGradient id={gid} x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0" stopColor="currentColor" stopOpacity=".55" />
+                    <stop offset="1" stopColor="currentColor" stopOpacity=".04" />
+                  </linearGradient>
+                </defs>
+                <g className="td-hatch" fill={"url(#" + gid + ")"}>
+                  {bars.map((b, i) => (<rect key={i} x={i * 10 + 2} y={400 - b * 400} width="1.4" height={b * 400} />))}
+                </g>
+                <path className="td-curve-line" pathLength={1} d={"M0 " + (400 - bars[0] * 400) + bars.map((b, i) => "L" + (i * 10 + 2.7) + " " + (400 - b * 400).toFixed(1)).join("")} />
+              </svg>
+              <div className="td-stat-copy">
+                <p className="td-eyebrow td-mono">Architecture / Local model</p>
+                <h2 className="td-h3"><span>A shared view.</span> <span className="td-soft">A proposed resource model for coordinated financial systems. The curve is illustrative, not market or performance data.</span></h2>
+                <dl className="td-stats">
+                  {STATS.map((s) => (
+                    <div key={s.label} className="td-stat">
+                      <dt className="td-stat-n"><CountUp to={s.to} suffix={s.suffix} run={statsIn} /></dt>
+                      <dd className="td-stat-l">{s.label}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <Workspace />
+
+        <section id="td-faq" className="td-faq">
+          <div className="td-wrap td-faq-grid">
+            <div data-r="">
+              <p className="td-eyebrow td-mono">Questions</p>
+              <h2 className="td-h2 td-h2-faq">Understanding Tactord.</h2>
+            </div>
+            <div className="td-acc" data-r="" style={{ ["--d" as string]: "0.1s" }}>
+              {FAQ.map((f, i) => {
+                const on = open === i
+                return (
+                  <div key={f.q} className={"td-q" + (on ? " is-open" : "")}>
+                    <h3 className="td-q-h">
+                      <button type="button" className="td-q-btn" aria-expanded={on} aria-controls={"td-a" + i} id={"td-qb" + i} onClick={() => setOpen(on ? -1 : i)}>
+                        <span>{f.q}</span>
+                        <svg className="td-chev" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.5L6 8l3.5-3.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></svg>
+                      </button>
+                    </h3>
+                    <div className="td-a" id={"td-a" + i} role="region" aria-labelledby={"td-qb" + i}>
+                      <div className="td-a-in"><p>{f.a}</p></div>
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+          </div>
+        </section>
+
+        <section id="td-cta" className="td-cta-sec">
+          <div className="td-wrap">
+            <div className="td-cta" ref={cta} data-r="">
+              <i className="td-cta-dots" aria-hidden="true" />
+              <div className="td-cta-in">
+                <p className="td-eyebrow td-mono">Explore the model</p>
+                <h2 className="td-h2 td-h2-cta">Order in<br />Every Action.</h2>
+                <p className="td-cta-sub">Explore how resource requests can be coordinated in a local simulation.</p>
+                <Btn href={workspace} dark>Open workspace</Btn>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <footer className="td-foot">
+          <div className="td-wrap">
+            <div className="td-foot-grid">
+              <a className="td-logo" href="#td-top"><Mark />{brand}</a>
+              {FOOT.map(([h, ls]) => (
+                <div key={h} className="td-foot-col">
+                  <p className="td-foot-h">{h}</p>
+                  {ls.map(([l, href]) => (<a key={l} className="td-foot-a" href={href}>{l}</a>))}
+                </div>
+              ))}
+              <div className="td-foot-col">
+                <p className="td-foot-h">Network</p>
+                <span className="td-foot-a">Robinhood Chain</span>
+                <span className="td-foot-a">Independent project</span>
+              </div>
+            </div>
+            <div className="td-foot-base td-mono">
+              <span>Coordinated Resource Execution · Development preview</span>
+              <span>© 2026 {brand}</span>
+            </div>
+          </div>
+        </footer>
+      </div>
+    </div>
+  )
+}
+
+const CSS =
+  ".td-root{--td-frame:#111111;--td-page:#F7F7F5;--td-card:#FFFFFF;--td-ink:#111111;--td-mute:#595959;--td-soft:#777777;--td-line:rgba(17,17,17,.11);--td-line2:rgba(17,17,17,.2);--td-red:#111111;--td-red-ink:#363636;--td-mint:#E7E7E5;--td-mint-ink:#333333;--td-green:#555555;--td-box:#111111;--td-box-ink:#fff;--td-peach:#D9D9D6;--td-px:0;--td-py:0;" +
+  "--td-g:clamp(20px,5vw,64px);--td-pad:clamp(8px,2.4vw,34px);--td-ease:cubic-bezier(.22,.8,.24,1);position:relative;box-sizing:border-box;width:100%;padding:var(--td-pad);background:var(--td-frame);color:var(--td-ink);font-family:" + SANS + ";-webkit-font-smoothing:antialiased;overflow-x:clip}" +
+  ":where(.dark) .td-root{--td-page:#111111;--td-card:#222222;--td-ink:#F7F7F5;--td-mute:#B0B0B0;--td-soft:#898989;--td-line:rgba(247,247,245,.1);--td-line2:rgba(247,247,245,.2);--td-red-ink:#D9D9D6;--td-mint:#333333;--td-mint-ink:#E7E7E5;--td-green:#B0B0B0;--td-box:#F7F7F5;--td-box-ink:#111111;--td-peach:#444444}" +
+  ".td-root *{box-sizing:border-box}" +
+  ".td-root :where(a,button){color:inherit;text-decoration:none;font:inherit;background:none;border:0;padding:0;cursor:pointer}" +
+  ".td-root :where(h1,h2,h3,p,ul,ol,li,dl,dt,dd){margin:0;padding:0;list-style:none;font:inherit}" +
+  ".td-root :where(a,button):focus-visible{outline:2px solid var(--td-red);outline-offset:3px;border-radius:2px}" +
+  ".td-page{position:relative;background:var(--td-page);overflow:clip}" +
+  /* preloader */
+  ".td-root.is-loading .td-page *{animation-play-state:paused!important}" +
+  ".td-nav-mark{display:inline-flex}" +
+  ".td-root.is-pre .td-nav-mark{opacity:0}" +
+  ".td-pre{position:absolute;left:0;top:0;width:100%;z-index:40;color:#F7F7F5}" +
+  ".td-pre.is-out{pointer-events:none}" +
+  ".td-pre-field{position:absolute;inset:0;overflow:hidden;background:var(--td-frame);" +
+  "clip-path:polygon(evenodd,0 0,100% 0,100% 100%,0 100%,0 0,50% 50%,50% 50%,50% 50%,50% 50%,50% 50%);" +
+  "transition:clip-path 1.1s cubic-bezier(.7,0,.18,1) .3s}" +
+  ".td-pre.is-out .td-pre-field{clip-path:polygon(evenodd,0 0,100% 0,100% 100%,0 100%,0 0,var(--td-pad) var(--td-pad),calc(100% - var(--td-pad)) var(--td-pad),calc(100% - var(--td-pad)) 101%,var(--td-pad) 101%,var(--td-pad) var(--td-pad))}" +
+  ".td-pre-grid{position:absolute;inset:0;background-image:linear-gradient(rgba(247,247,245,.08) 1px,transparent 1px),linear-gradient(90deg,rgba(247,247,245,.08) 1px,transparent 1px);background-size:56px 56px;background-position:center;-webkit-mask-image:radial-gradient(70% 70% at 50% 50%,#000,transparent);mask-image:radial-gradient(70% 70% at 50% 50%,#000,transparent);animation:td-gridpan 6s linear infinite}" +
+  ".td-pre-glow{position:absolute;left:50%;top:50%;width:min(70vw,620px);aspect-ratio:1;border-radius:50%;background:radial-gradient(closest-side,rgba(247,247,245,.34),transparent);transform:translate(-50%,-50%);animation:td-breathe 2.4s ease-in-out infinite alternate}" +
+  ".td-pre-mark{position:absolute;left:calc(50% - 48px);top:calc(50% - 67px);width:96px;height:96px;transform:translate(0,0) scale(1);transform-origin:50% 50%;transition:transform 1s cubic-bezier(.7,0,.2,1) .15s,color .3s ease 1.1s}" +
+  ".td-pre-mark svg{display:block;overflow:visible}" +
+  ".td-pt{transform-box:fill-box;transform-origin:50% 50%;animation:td-tile .95s cubic-bezier(.2,.9,.25,1.12) both}" +
+  ".td-pt-0{--tx:-60px;--ty:-40px;--r:-35deg;animation-delay:.1s}.td-pt-1{--tx:-50px;--ty:56px;--r:28deg;animation-delay:.24s}" +
+  ".td-pt-2{--tx:56px;--ty:48px;--r:-24deg;animation-delay:.38s}.td-pt-3{--tx:60px;--ty:-56px;--r:180deg;animation-delay:.52s}" +
+  ".td-pre.is-out .td-pre-mark{transform:translate(var(--fx,0px),var(--fy,0px)) scale(var(--fs,1));color:var(--td-red)}" +
+  ".td-pre-bar{position:absolute;left:calc(50% - 127.5px);top:calc(50% + 59px);display:grid;grid-template-columns:repeat(20,8px);gap:5px}" +
+  ".td-pre-bar i{width:8px;height:8px;border:1px solid rgba(247,247,245,.45);border-radius:1.5px;transition:background .3s,border-color .3s,transform .45s cubic-bezier(.3,1.6,.5,1)}" +
+  ".td-pre-bar i.is-on{background:#F7F7F5;border-color:#F7F7F5;transform:rotate(90deg)}" +
+  ".td-pre-cap{position:absolute;right:calc(var(--td-pad) + var(--td-g));top:calc(var(--td-pad) + 22px);font-size:10px;letter-spacing:.2em;color:rgba(247,247,245,.82)}" +
+  ".td-pre-cap span{display:inline-block;animation:td-rise .8s var(--td-ease) .2s both}" +
+  ".td-pre-num{position:absolute;left:calc(var(--td-pad) + var(--td-g));bottom:calc(var(--td-pad) + 14px);font-family:" + MONO + ";font-size:clamp(48px,8vw,112px);line-height:1;letter-spacing:-.04em;font-variant-numeric:tabular-nums;color:#F7F7F5}" +
+  ".td-pre-num span{display:inline-block;animation:td-rise .8s var(--td-ease) .3s both}" +
+  ".td-pre-bar,.td-pre-cap,.td-pre-num,.td-pre-grid,.td-pre-glow{transition:opacity .45s ease,transform .5s var(--td-ease)}" +
+  ".td-pre.is-out .td-pre-bar{opacity:0;transform:translateY(14px)}" +
+  ".td-pre.is-out .td-pre-cap{opacity:0;transform:translateY(-10px);transition-delay:.05s}" +
+  ".td-pre.is-out .td-pre-num{opacity:0;transform:translateY(16px);transition-delay:.1s}" +
+  ".td-pre.is-out .td-pre-grid,.td-pre.is-out .td-pre-glow{opacity:0;transition-duration:.7s}" +
+  ".td-wrap{width:min(1120px,100% - 2 * var(--td-g));margin:0 auto}" +
+  ".td-mono{font-family:" + MONO + ";font-size:11px;letter-spacing:.14em;text-transform:uppercase}" +
+  ".td-red{color:var(--td-red-ink)}" +
+  /* strip + nav */
+  ".td-strip{display:flex;align-items:center;justify-content:center;gap:8px;min-height:30px;padding:6px 16px;background:var(--td-mint);color:var(--td-mint-ink);font-size:12px;font-weight:500;text-align:center;animation:td-drop .7s var(--td-ease) both}" +
+  ".td-strip svg{transition:transform .35s var(--td-ease)}" +
+  ".td-nav{position:sticky;top:0;z-index:20;background:var(--td-page);transition:box-shadow .45s var(--td-ease);animation:td-fade .8s var(--td-ease) .1s both}" +
+  ".td-nav.is-stuck{box-shadow:0 1px 0 var(--td-line2),0 18px 30px -26px rgba(17,17,17,.4)}" +
+  ".td-clients,.td-statement,.td-flow,.td-steps,.td-numbers,.td-faq,.td-cta-sec{scroll-margin-top:72px}" +
+  ".td-nav-in{display:flex;align-items:center;gap:24px;height:72px}" +
+  ".td-logo{display:inline-flex;align-items:center;gap:9px;font-weight:600;font-size:17px;letter-spacing:-.01em}" +
+  ".td-logo .td-mark{color:var(--td-red)}" +
+  ".td-links{position:relative;display:flex;gap:30px;margin:0 auto}" +
+  ".td-link{position:relative;color:var(--td-mute);padding:6px 0;transition:color .3s}" +
+  ".td-link.is-here{color:var(--td-ink)}" +
+  ".td-ind{position:absolute;left:0;bottom:-1px;height:2px;background:var(--td-red);pointer-events:none;transition:transform .6s var(--td-ease),width .6s var(--td-ease),opacity .35s}" +
+  ".td-link::after{content:\"\";position:absolute;left:0;right:0;bottom:0;height:1px;background:var(--td-red);transform:scaleX(0);transform-origin:right;transition:transform .45s var(--td-ease)}" +
+  ".td-btn{display:inline-flex;align-items:stretch;height:38px;font-family:" + MONO + ";font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:#fff;transition:transform .18s var(--td-ease)}" +
+  ".td-btn:active{transform:scale(.97)}" +
+  ".td-btn-l{display:flex;align-items:center;padding:0 18px;background:var(--td-red);transition:background .3s}" +
+  ".td-btn-a{display:flex;align-items:center;justify-content:center;width:38px;background:var(--td-box);color:var(--td-box-ink);overflow:hidden}" +
+  ".td-btn-a svg{transition:transform .45s var(--td-ease)}" +
+  ".td-btn-dark .td-btn-l{background:var(--td-box);color:var(--td-box-ink)}" +
+  ".td-btn-dark .td-btn-a{background:var(--td-red);color:#fff}" +
+  ".td-burger{display:none;width:40px;height:40px;margin-left:auto;position:relative}" +
+  ".td-burger i{position:absolute;left:10px;right:10px;height:1.5px;background:var(--td-ink);transition:transform .4s var(--td-ease)}" +
+  ".td-burger i:first-child{top:15px}.td-burger i:last-child{top:23px}" +
+  ".td-burger[aria-expanded=true] i:first-child{transform:translateY(4px) rotate(45deg)}" +
+  ".td-burger[aria-expanded=true] i:last-child{transform:translateY(-4px) rotate(-45deg)}" +
+  ".td-menu{position:absolute;left:0;right:0;top:100%;padding:12px var(--td-g) 22px;background:var(--td-page);border-bottom:1px solid var(--td-line2);display:flex;flex-direction:column;gap:4px}" +
+  ".td-menu[hidden]{display:none}" +
+  ".td-menu.is-open{animation:td-drop .45s var(--td-ease) both}" +
+  ".td-menu-link{padding:12px 0;font-size:20px;border-bottom:1px solid var(--td-line)}" +
+  ".td-menu-link.is-here{color:var(--td-red-ink)}" +
+  ".td-menu .td-btn{margin-top:14px;align-self:flex-start}" +
+  /* hero */
+  ".td-hero{position:relative;display:flex;flex-direction:column;align-items:center;padding:clamp(28px,6vh,64px) 0 0;overflow:hidden}" +
+  ".td-room{position:absolute;left:0;bottom:0;width:100%;height:64%;pointer-events:none;-webkit-mask-image:linear-gradient(to bottom,transparent,#000 30%,#000 88%,transparent);mask-image:linear-gradient(to bottom,transparent,#000 30%,#000 88%,transparent)}" +
+  ".td-room path,.td-room circle{fill:none;stroke:var(--td-line2);stroke-width:1;stroke-dasharray:1;stroke-dashoffset:1;animation:td-draw 1.8s var(--td-ease) var(--d,0s) forwards}" +
+  ".td-room .td-arcs circle{stroke:var(--td-red);opacity:.16}" +
+  ".td-ping{position:absolute;left:calc(50% - min(520px,40vw));top:clamp(20px,4vh,40px);width:7px;height:7px;border-radius:50%;background:var(--td-red);box-shadow:0 0 0 0 rgba(17,17,17,.45);animation:td-ping 2.6s ease-out 1.6s infinite}" +
+  ".td-hero-copy{position:relative;z-index:2;display:flex;flex-direction:column;align-items:center;text-align:center;padding:0 var(--td-g)}" +
+  ".td-h1{font-size:clamp(34px,5.6vw,84px);line-height:1.06;letter-spacing:-.04em;font-weight:500}" +
+  ".td-line{display:block;white-space:nowrap}" +
+  ".td-line>span{display:inline-block;animation:td-rise 1s var(--td-ease) var(--d,0s) both}" +
+  ".td-sub{margin-top:22px;max-width:52ch;color:var(--td-mute);font-size:clamp(14px,1.15vw,16px);line-height:1.6;animation:td-rise 1s var(--td-ease) .55s both}" +
+  ".td-hero-cta{margin-top:28px;animation:td-rise 1s var(--td-ease) .7s both}" +
+  ".td-par{position:absolute;inset:0;pointer-events:none;transform:translate(calc(var(--td-px) * 14px),calc(var(--td-py) * 8px))}" +
+  ".td-par-r{transform:translate(calc(var(--td-px) * -14px),calc(var(--td-py) * 8px))}" +
+  ".td-ghost{position:absolute;width:clamp(120px,13vw,190px);aspect-ratio:1.55;animation:td-fade 1.4s var(--td-ease) 1s both}" +
+  ".td-ghost-in{position:absolute;inset:0;border:1px solid var(--td-line2);background:color-mix(in srgb,var(--td-card) 55%,transparent);padding:12%;display:flex;flex-direction:column;gap:9%;animation:td-float 7s ease-in-out infinite alternate}" +
+  ".td-ghost-0{left:3%;top:57%}.td-ghost-1{left:11%;top:73%}.td-ghost-2{right:7%;top:56%}.td-ghost-3{right:2.5%;top:72%}" +
+  ".td-ghost-1 .td-ghost-in{animation-delay:-2.5s}.td-ghost-2 .td-ghost-in{animation-delay:-4s}.td-ghost-3 .td-ghost-in{animation-delay:-1s}" +
+  ".td-ghost-bar{display:block;height:6%;width:30%;background:var(--td-line2)}" +
+  ".td-ghost-line{display:block;height:3%;background:var(--td-line)}" +
+  ".td-ghost-4{left:22%;top:50%;width:clamp(80px,8vw,124px)}.td-ghost-5{right:22%;top:49%;width:clamp(80px,8vw,124px)}" +
+  ".td-ghost-4 .td-ghost-in{animation-delay:-5.5s}.td-ghost-5 .td-ghost-in{animation-delay:-3s}" +
+  ".td-ghost-stand{position:absolute;left:50%;top:100%;width:1px;height:24%;background:var(--td-line2)}" +
+  ".td-ghost-stand::after{content:\"\";position:absolute;left:-18px;bottom:0;width:36px;height:1px;background:var(--td-line2)}" +
+  ".td-ghost-sq{position:absolute;left:-7%;top:18%;width:14%;aspect-ratio:1;background:var(--td-red)}" +
+  ".td-ghost-glow{position:absolute;right:16%;top:-5px;width:10px;height:10px;border-radius:50%;background:var(--td-red);box-shadow:0 0 18px 8px rgba(17,17,17,.35)}" +
+  ".td-queue-wrap{position:relative;z-index:2;width:min(440px,100% - 2 * var(--td-g));margin:clamp(36px,6vh,60px) 0 0;animation:td-rise 1.1s var(--td-ease) .9s both}" +
+  ".td-queue{background:var(--td-card);border:1px solid var(--td-line2);border-bottom:0;box-shadow:0 30px 60px -30px rgba(17,17,17,.28)}" +
+  ".td-queue-head{display:flex;justify-content:space-between;align-items:center;padding:12px 16px;border-bottom:1px solid var(--td-line);color:var(--td-mute);font-size:9.5px}" +
+  ".td-queue-head span{display:inline-flex;align-items:center;gap:7px}" +
+  ".td-dot-grey{width:8px;height:8px;border-radius:50%;border:1px solid var(--td-soft)}" +
+  ".td-dot-live{width:6px;height:6px;border-radius:50%;background:var(--td-green);animation:td-blink 1.6s ease-in-out infinite}" +
+  ".td-row{position:relative;display:flex;gap:12px;padding:13px 16px;border-bottom:1px solid var(--td-line);animation:td-rise .8s var(--td-ease) var(--d,0s) both;transition:background .4s}" +
+  ".td-row::before{content:\"\";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--td-red);transform:scaleY(0);transition:transform .5s var(--td-ease)}" +
+  ".td-row-flag::before{transform:scaleY(1)}" +
+  ".td-row-flag{background:color-mix(in srgb,var(--td-red) 5%,transparent)}" +
+  ".td-row-ic{flex:none;display:flex;align-items:center;justify-content:center;width:26px;height:26px;margin-top:2px;border-radius:5px;background:var(--td-line);color:var(--td-mute);transition:background .45s,color .45s}" +
+  ".td-row-done .td-row-ic{background:color-mix(in srgb,var(--td-green) 16%,transparent);color:var(--td-green)}" +
+  ".td-row-flag .td-row-ic{background:var(--td-red);color:#fff}" +
+  ".td-tick{stroke-dasharray:1;stroke-dashoffset:1;animation:td-draw .7s var(--td-ease) .15s forwards}" +
+  ".td-row .td-tick{animation-delay:calc(var(--d,0s) + .35s)}" +
+  ".td-flag{width:9px;height:9px;border:1.6px solid #fff;border-radius:1.5px}" +
+  ".td-spin{width:12px;height:12px;border-radius:50%;border:1.6px solid var(--td-line2);border-top-color:var(--td-red);animation:td-spin .9s linear infinite}" +
+  ".td-wait{width:10px;height:10px;border-radius:50%;border:1.4px dashed var(--td-soft)}" +
+  ".td-row-tx{display:flex;flex-direction:column;gap:3px;min-width:0}" +
+  ".td-row-top{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:20px}" +
+  ".td-row-tag{font-size:9px;color:var(--td-soft);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}" +
+  ".td-sign{flex:none;height:20px;padding:0 9px;border-radius:3px;background:var(--td-red);color:#fff;font-size:9px;letter-spacing:.12em;text-transform:uppercase;opacity:0;transform:translateX(6px);pointer-events:none;transition:opacity .35s var(--td-ease),transform .45s var(--td-ease),background .25s}" +
+  ".td-row-flag .td-sign{opacity:1;transform:translateX(0);pointer-events:auto;transition-delay:.15s}" +
+  ".td-row-flag .td-sign:active{transform:scale(.94);transition-delay:0s}" +
+  ".td-sign:focus-visible{outline:2px solid var(--td-ink);outline-offset:2px}" +
+  ".td-queue:focus{outline:none}" +
+  ".td-queue.is-live .td-row .td-tick{animation-delay:.1s}" +
+  ".td-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}" +
+  ".td-row-title{font-size:13.5px;font-weight:500;letter-spacing:-.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}" +
+  ".td-row-sub{font-size:12px;color:var(--td-mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;animation:td-fade .6s var(--td-ease) both}" +
+  ".td-row-flag .td-row-sub{color:var(--td-red-ink)}" +
+  /* clients */
+  ".td-clients{position:relative;padding:22px 0 30px}" +
+  ".td-rule{display:flex;align-items:center;gap:16px;padding:0 var(--td-g);color:var(--td-mute);font-size:10px}" +
+  ".td-rule::before,.td-rule::after{content:\"\";flex:1;height:1px;background:var(--td-line2)}" +
+  ".td-rule .td-mono{font-size:10px}" +
+  ".td-marquee{display:flex;overflow:hidden;margin-top:14px;padding:16px 0;background:color-mix(in srgb,var(--td-ink) 3.5%,transparent);-webkit-mask-image:linear-gradient(90deg,transparent,#000 12%,#000 88%,transparent);mask-image:linear-gradient(90deg,transparent,#000 12%,#000 88%,transparent)}" +
+  ".td-track{display:flex;flex:none;gap:64px;padding-right:64px;animation:td-slide 38s linear infinite}" +
+  ".td-client{display:inline-flex;align-items:center;gap:9px;white-space:nowrap;color:var(--td-mute);font-size:15px;font-weight:500;letter-spacing:-.01em;transition:color .3s}" +
+  ".td-client-mark{width:14px;height:14px;border:1.5px solid currentColor}" +
+  ".td-cm-1{border-radius:50%}.td-cm-2{transform:rotate(45deg) scale(.82)}.td-cm-3{border-radius:3px 50% 3px 50%}" +
+  /* statement */
+  ".td-statement{position:relative;padding:clamp(90px,16vh,180px) 0}" +
+  ".td-statement::after{content:\"\";position:absolute;right:0;top:8%;bottom:8%;width:calc((100% - min(1120px,100% - 2 * var(--td-g))) / 2);background-image:radial-gradient(circle,var(--td-line2) 1px,transparent 1.6px);background-size:14px 14px;-webkit-mask-image:linear-gradient(90deg,transparent,#000 70%);mask-image:linear-gradient(90deg,transparent,#000 70%);pointer-events:none}" +
+  ".td-say{max-width:23em;font-size:clamp(26px,3.1vw,44px);line-height:1.18;letter-spacing:-.03em;font-weight:500}" +
+  ".td-word{opacity:.16}" +
+  /* shared section type */
+  ".td-flow,.td-steps,.td-numbers,.td-faq{padding:clamp(56px,10vh,110px) 0 0}" +
+  ".td-eyebrow{color:var(--td-mute);font-size:10px}" +
+  ".td-h2{margin-top:14px;max-width:16em;font-size:clamp(26px,2.9vw,40px);line-height:1.1;letter-spacing:-.03em;font-weight:500}" +
+  ".td-root [data-r]{opacity:0;transform:translateY(22px);transition:opacity .9s var(--td-ease) var(--d,0s),transform 1s var(--td-ease) var(--d,0s)}" +
+  ".td-root [data-r].is-in{opacity:1;transform:translateY(0)}" +
+  /* diagram */
+  ".td-panel{position:relative;margin-top:36px;border:1px solid var(--td-line2);background:color-mix(in srgb,var(--td-card) 45%,transparent)}" +
+  ".td-panel-head{display:grid;grid-template-columns:1fr 1fr 1fr;padding:14px 20px;border-bottom:1px solid var(--td-line);color:var(--td-soft);font-size:9.5px}" +
+  ".td-panel-head span:nth-child(2){text-align:center}.td-panel-head span:nth-child(3){text-align:right}" +
+  ".td-diagram{position:relative;display:grid;grid-template-columns:minmax(0,1fr) minmax(120px,.7fr) minmax(0,1fr);align-items:center;gap:20px;padding:34px 28px}" +
+  ".td-diagram[data-r]{transform:none}" +
+  ".td-wires{position:absolute;left:0;top:0;pointer-events:none;overflow:visible}" +
+  ".td-wire{fill:none;stroke:var(--td-red);stroke-opacity:.55;stroke-width:1.2;stroke-dasharray:1;stroke-dashoffset:1;transition:stroke-dashoffset 1.3s var(--td-ease) var(--d,0s),stroke-opacity .35s,stroke-width .35s}" +
+  ".td-diagram.is-in .td-wire{stroke-dashoffset:0}" +
+  ".td-wire.is-hot{stroke-opacity:1;stroke-width:2}" +
+  ".td-pulses circle{fill:var(--td-red);opacity:0;transition:opacity .6s 2s}" +
+  ".td-diagram.is-in .td-pulses circle{opacity:.9}" +
+  ".td-dcol{position:relative;z-index:1;display:flex;flex-direction:column;gap:14px}" +
+  ".td-dcol-l{gap:26px;max-width:260px}" +
+  ".td-dcol-r{justify-self:end;width:100%;max-width:280px}" +
+  ".td-node{display:flex;align-items:center;gap:11px;padding:11px 12px;background:var(--td-card);border:1px solid var(--td-line2);opacity:0;transform:translateY(14px);transition:opacity .7s var(--td-ease) var(--d,0s),transform .8s var(--td-ease) var(--d,0s),border-color .3s,box-shadow .3s}" +
+  ".td-diagram.is-in .td-node{opacity:1;transform:translateY(0)}" +
+  ".td-node-ic{flex:none;display:flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:6px;background:var(--td-line);color:var(--td-mute)}" +
+  ".td-node-ic-g{background:color-mix(in srgb,var(--td-green) 14%,transparent);color:var(--td-green)}" +
+  ".td-node-tx{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1}" +
+  ".td-node-tag{font-size:8.5px;color:var(--td-soft)}" +
+  ".td-node-title{font-size:13px;font-weight:500;letter-spacing:-.01em}" +
+  ".td-node-sub{font-size:11.5px;color:var(--td-mute)}" +
+  ".td-node-ok{flex:none;display:flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:50%;background:color-mix(in srgb,var(--td-green) 16%,transparent);color:var(--td-green)}" +
+  ".td-node-ok .td-tick{animation:none;transition:stroke-dashoffset .6s var(--td-ease) calc(var(--d,0s) + 1.1s)}" +
+  ".td-diagram.is-in .td-node-ok .td-tick{stroke-dashoffset:0}" +
+  ".td-dhub{position:relative;z-index:1;display:flex;flex-direction:column;align-items:center;gap:16px}" +
+  ".td-hub{position:relative;display:flex;align-items:center;justify-content:center;width:76px;height:76px;border-radius:14px;background:var(--td-red);color:#fff;box-shadow:0 0 0 10px color-mix(in srgb,var(--td-red) 10%,transparent),0 18px 40px -12px rgba(17,17,17,.6);transform:scale(.6);opacity:0;transition:transform 1s cubic-bezier(.3,1.5,.5,1) .4s,opacity .6s .4s}" +
+  ".td-diagram.is-in .td-hub{transform:scale(1);opacity:1}" +
+  ".td-hub-ring{position:absolute;inset:-10px;border-radius:20px;border:1px solid var(--td-red);opacity:0;animation:td-ring 2.8s ease-out 1.6s infinite}" +
+  ".td-hub-chips{display:flex;gap:6px}" +
+  ".td-chip-dot{display:inline-block;width:4px;height:4px;margin-right:5px;border-radius:50%;background:currentColor;vertical-align:1px}" +
+  ".td-flow{position:relative}" +
+  ".td-hline{position:absolute;left:0;right:0;height:1px;background:var(--td-red);opacity:.32;transform:scaleX(0);transition:transform 1.8s var(--td-ease) .1s;pointer-events:none}" +
+  ".td-flow:has(.td-diagram.is-in) .td-hline{transform:scaleX(1)}" +
+  ".td-port{fill:var(--td-page);stroke:var(--td-red);stroke-width:1.2;opacity:0;transition:opacity .45s var(--td-ease) var(--d,0s)}" +
+  ".td-diagram.is-in .td-port{opacity:1}" +
+  ".td-chip{padding:4px 7px;border:1px solid var(--td-line2);font-size:8.5px;color:var(--td-mute);background:var(--td-card);animation:td-chip 3.6s ease-in-out infinite;animation-delay:calc(var(--i) * 1.2s)}" +
+  /* steps */
+  ".td-cols{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin-top:40px;border-left:1px solid var(--td-line2)}" +
+  ".td-col{position:relative;display:flex;flex-direction:column;padding:18px 18px 26px;border-right:1px solid var(--td-line2);transition:background .4s}" +
+  ".td-col::before{content:\"\";position:absolute;left:-1px;right:-1px;top:-1px;height:2px;background:var(--td-red);transform:scaleX(var(--k,0));transform-origin:left}" +
+  ".td-col-label{display:flex;align-items:center;margin-left:-14px;color:var(--td-soft);font-size:9.5px;transition:color .5s var(--td-ease)}" +
+  ".td-col-label::before{content:\"\";flex:none;width:6px;height:6px;margin-right:8px;background:var(--td-red);transform:scale(0);transition:transform .5s var(--td-ease)}" +
+  ".td-col.is-lit .td-col-label{color:var(--td-red-ink)}" +
+  ".td-col.is-lit .td-col-label::before{transform:scale(1)}" +
+  ".td-col-art{display:block;margin:22px 0 26px;aspect-ratio:4/3;color:var(--td-ink)}" +
+  ".td-col-art svg{display:block;width:100%;height:100%;overflow:visible}" +
+  ".td-col-art path,.td-col-art circle{fill:none;stroke:currentColor;stroke-width:.8}" +
+  ".td-col-art .td-dr{stroke-dasharray:1;stroke-dashoffset:1;transition:stroke-dashoffset 1.6s var(--td-ease) calc(var(--d,0s) + .3s)}" +
+  ".td-col.is-in .td-col-art .td-dr{stroke-dashoffset:0}" +
+  ".td-col-art circle:not(.td-dr):not(.td-ic-red):not(.td-ic-soft){fill:var(--td-page)}" +
+  ".td-col-art .td-ic-red{fill:var(--td-red);stroke:none}" +
+  ".td-col-art .td-ic-soft{stroke:var(--td-soft)}" +
+  ".td-spinslow{transform-origin:80px 60px;animation:td-spin 26s linear infinite}" +
+  ".td-layer{transition:transform .6s var(--td-ease),stroke-dashoffset 1.6s var(--td-ease) calc(var(--d,0s) + .3s)}" +
+  ".td-col-title{font-size:15px;font-weight:500;line-height:1.3;letter-spacing:-.01em;max-width:16em}" +
+  ".td-col-body{margin-top:10px;font-size:13px;line-height:1.55;color:var(--td-mute)}" +
+  /* numbers */
+  ".td-statcard{position:relative;overflow:hidden;border:1px solid var(--td-line);background:linear-gradient(160deg,var(--td-card),color-mix(in srgb,var(--td-peach) 28%,var(--td-page)));min-height:clamp(380px,46vw,520px)}" +
+  ".td-curve{position:absolute;right:0;bottom:0;width:100%;height:84%;color:var(--td-red);clip-path:inset(0 100% 0 0);transition:clip-path 2.4s cubic-bezier(.6,0,.2,1) .2s}" +
+  ".td-statcard.is-in .td-curve{clip-path:inset(0 0 0 0)}" +
+
+  ".td-curve-line{fill:none;stroke:var(--td-red);stroke-width:1.6;vector-effect:non-scaling-stroke}" +
+  ".td-stat-copy{position:relative;padding:clamp(24px,3.4vw,44px) clamp(24px,3.4vw,44px) clamp(90px,10vw,130px);max-width:460px}" +
+  ".td-h3{margin-top:14px;font-size:clamp(22px,2.2vw,30px);line-height:1.15;letter-spacing:-.025em;font-weight:500}" +
+  ".td-soft{color:var(--td-soft)}" +
+  ".td-stats{display:grid;grid-template-columns:1fr 1fr;gap:28px 32px;margin-top:34px}" +
+  ".td-stat{border-left:1px solid var(--td-line2);padding-left:14px}" +
+  ".td-stat-n{font-size:clamp(30px,3vw,42px);letter-spacing:-.04em;font-weight:500;font-variant-numeric:tabular-nums}" +
+  ".td-count{display:inline-grid}.td-count>span{grid-area:1/1}.td-count-size{visibility:hidden}" +
+  ".td-stat-l{margin-top:6px;font-size:12px;line-height:1.45;color:var(--td-mute);max-width:16em}" +
+  /* faq */
+  ".td-faq-grid{display:grid;grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr);gap:40px}" +
+  ".td-h2-faq{max-width:9em}" +
+  ".td-acc{border-top:1px solid var(--td-line2)}" +
+  ".td-q{border-bottom:1px solid var(--td-line2)}" +
+  ".td-q-btn{display:flex;width:100%;align-items:center;justify-content:space-between;gap:16px;padding:18px 0;text-align:left;font-size:15px;font-weight:500;letter-spacing:-.01em;transition:color .3s}" +
+  ".td-chev{flex:none;color:var(--td-mute);transition:transform .5s var(--td-ease)}" +
+  ".td-q.is-open .td-chev{transform:rotate(180deg)}" +
+  ".td-a{display:grid;grid-template-rows:0fr;transition:grid-template-rows .55s var(--td-ease)}" +
+  ".td-q.is-open .td-a{grid-template-rows:1fr}" +
+  ".td-a-in{overflow:hidden;min-height:0;visibility:hidden;transition:visibility 0s .55s}" +
+  ".td-q.is-open .td-a-in{visibility:visible;transition-delay:0s}" +
+  ".td-a-in p{padding:0 32px 20px 0;font-size:13.5px;line-height:1.6;color:var(--td-mute);opacity:0;transform:translateY(-6px);transition:opacity .4s,transform .5s var(--td-ease)}" +
+  ".td-q.is-open .td-a-in p{opacity:1;transform:translateY(0);transition-delay:.12s}" +
+  /* cta */
+  ".td-cta-sec{padding:clamp(70px,12vh,130px) 0 0}" +
+  ".td-cta{--td-gx:24%;--td-gy:30%;position:relative;overflow:hidden;display:flex;justify-content:center;text-align:center;padding:clamp(56px,9vw,96px) var(--td-g);background:radial-gradient(42% 80% at var(--td-gx) var(--td-gy),var(--td-peach),transparent 72%),radial-gradient(60% 55% at 50% 112%,color-mix(in srgb,var(--td-red) 60%,var(--td-peach)),transparent 72%),linear-gradient(100deg,color-mix(in srgb,var(--td-peach) 45%,var(--td-page)),color-mix(in srgb,var(--td-peach) 12%,var(--td-page)) 75%)}" +
+  ".td-cta-dots{position:absolute;left:0;right:0;bottom:0;height:46%;background-image:radial-gradient(circle,color-mix(in srgb,var(--td-red) 55%,transparent) 1px,transparent 1.6px);background-size:12px 12px;-webkit-mask-image:linear-gradient(to top,#000,transparent);mask-image:linear-gradient(to top,#000,transparent);opacity:.55}" +
+  ".td-cta-in{position:relative;display:flex;flex-direction:column;align-items:center}" +
+  ".td-h2-cta{max-width:none;font-size:clamp(30px,3.6vw,52px)}" +
+  ".td-cta-sub{margin:16px 0 26px;max-width:36ch;font-size:14px;line-height:1.6;color:var(--td-mute)}" +
+  /* footer */
+  ".td-foot{padding:clamp(60px,10vh,100px) 0 28px}" +
+  ".td-foot-grid{display:grid;grid-template-columns:1.4fr repeat(4,minmax(0,1fr));gap:28px;align-items:start}" +
+  ".td-foot-col{display:flex;flex-direction:column;gap:9px}" +
+  ".td-foot-h{font-size:12.5px;font-weight:600;margin-bottom:4px}" +
+  ".td-foot-a{font-size:12.5px;color:var(--td-mute);transition:color .3s;overflow-wrap:anywhere}" +
+  ".td-foot-base{display:flex;justify-content:space-between;gap:16px;margin-top:64px;padding-top:18px;border-top:1px solid var(--td-line);color:var(--td-soft);font-size:9.5px}" +
+  /* hover, only where a mouse can hover */
+  "@media (hover:hover) and (pointer:fine){" +
+  ".td-strip:hover svg{transform:translateX(4px)}" +
+  ".td-link:hover{color:var(--td-ink)}.td-link:hover::after{transform:scaleX(1);transform-origin:left}" +
+  ".td-btn:hover .td-btn-l{background:var(--td-red-ink)}.td-btn-dark:hover .td-btn-l{background:var(--td-red-ink);color:#fff}" +
+  ".td-btn:hover .td-btn-a svg{animation:td-nudge .55s var(--td-ease)}" +
+  ".td-marquee:hover .td-track{animation-play-state:paused}" +
+  ".td-client:hover{color:var(--td-ink)}" +
+  ".td-node:hover{border-color:var(--td-red);box-shadow:0 10px 24px -14px rgba(17,17,17,.55)}" +
+  ".td-col:hover{background:color-mix(in srgb,var(--td-card) 70%,transparent)}" +
+  ".td-sign:hover{background:var(--td-red-ink)}" +
+  ".td-col:hover .td-layer-0{transform:translateY(-8px)}.td-col:hover .td-layer-2{transform:translateY(8px)}" +
+  ".td-q-btn:hover{color:var(--td-red-ink)}" +
+  ".td-foot-a:hover{color:var(--td-ink)}" +
+  "}" +
+  /* responsive */
+  "@media (max-width:1180px){.td-ghost-4,.td-ghost-5{display:none}}" +
+  "@media (max-width:980px){" +
+  ".td-links,.td-nav-cta{display:none}.td-burger{display:block}" +
+  ".td-cols{grid-template-columns:repeat(2,minmax(0,1fr));border-top:1px solid var(--td-line2)}" +
+  ".td-col{border-bottom:1px solid var(--td-line2)}" +
+  ".td-foot-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.td-foot-grid>.td-logo{grid-column:1/-1}" +
+  ".td-ghost-1,.td-ghost-3{display:none}" +
+  ".td-statement::after{display:none}" +
+  "}" +
+  "@media (max-width:760px){" +
+  ".td-par{display:none}" +
+  ".td-panel-head{display:none}" +
+  ".td-diagram{grid-template-columns:minmax(0,1fr);gap:46px;padding:26px 18px}" +
+  ".td-dcol-l,.td-dcol-r{max-width:none;width:100%;justify-self:stretch}.td-dcol-l{gap:12px}" +
+  ".td-statcard{min-height:0}.td-curve{width:100%;height:46%;opacity:.55}" +
+  ".td-stat-copy{padding-bottom:180px}" +
+  ".td-faq-grid{grid-template-columns:minmax(0,1fr);gap:26px}" +
+  "}" +
+  "@media (max-width:520px){" +
+  ".td-h1{font-size:7.6vw}" +
+  ".td-cols{grid-template-columns:minmax(0,1fr)}" +
+  ".td-col-art{max-width:260px}" +
+  ".td-stats{grid-template-columns:minmax(0,1fr)}" +
+  ".td-foot-grid{grid-template-columns:repeat(2,minmax(0,1fr))}" +
+  ".td-foot-base{flex-direction:column;gap:8px}" +
+  ".td-ping{display:none}" +
+  "}" +
+  "@media (prefers-reduced-motion:reduce){" +
+  ".td-root *,.td-root *::before,.td-root *::after{animation-duration:.01ms!important;animation-iteration-count:1!important;animation-delay:0s!important;transition-duration:.01ms!important;transition-delay:0s!important}" +
+  ".td-pulses,.td-hub-ring,.td-pre{display:none}" +
+  "}" +
+  "@keyframes td-draw{to{stroke-dashoffset:0}}" +
+  "@keyframes td-tile{from{opacity:0;transform:translate(var(--tx),var(--ty)) rotate(var(--r)) scale(.4)}to{opacity:1;transform:translate(0,0) rotate(0deg) scale(1)}}" +
+  "@keyframes td-gridpan{to{background-position:calc(50% + 56px) calc(50% + 56px)}}" +
+  "@keyframes td-breathe{from{opacity:.65;transform:translate(-50%,-50%) scale(.92)}to{opacity:1;transform:translate(-50%,-50%) scale(1.06)}}" +
+  "@keyframes td-rise{from{opacity:0;transform:translateY(26px)}to{opacity:1;transform:translateY(0)}}" +
+  "@keyframes td-fade{from{opacity:0}to{opacity:1}}" +
+  "@keyframes td-drop{from{opacity:0;transform:translateY(-100%)}to{opacity:1;transform:translateY(0)}}" +
+  "@keyframes td-float{from{transform:translateY(-6px)}to{transform:translateY(6px)}}" +
+  "@keyframes td-ping{0%{box-shadow:0 0 0 0 rgba(17,17,17,.45)}80%,100%{box-shadow:0 0 0 14px rgba(17,17,17,0)}}" +
+  "@keyframes td-blink{50%{opacity:.35}}" +
+  "@keyframes td-spin{to{transform:rotate(360deg)}}" +
+  "@keyframes td-slide{to{transform:translateX(-100%)}}" +
+  "@keyframes td-ring{0%{opacity:.6;transform:scale(.9)}100%{opacity:0;transform:scale(1.35)}}" +
+  "@keyframes td-chip{0%,30%,100%{border-color:var(--td-line2);color:var(--td-mute)}10%,22%{border-color:var(--td-red);color:var(--td-red-ink)}}" +
+  "@keyframes td-nudge{0%{transform:translateX(0)}45%{transform:translateX(14px)}46%{transform:translateX(-14px)}100%{transform:translateX(0)}}"
+
