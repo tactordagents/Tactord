@@ -921,8 +921,8 @@ export default function TactordTemplate({
               ))}
               <i className="td-ind" aria-hidden="true" style={{ width: ind.w, transform: "translateX(" + ind.x + "px)", opacity: ind.w ? 1 : 0 }} />
             </nav>
-            <div className="td-nav-cta"><Btn href={workspace}>Open workspace</Btn></div>
             <SocialControls menuOpen={menu} />
+            <div className="td-nav-cta"><Btn href={workspace}>Open workspace</Btn></div>
             <button ref={menuBtn} className="td-burger" type="button" aria-expanded={menu} aria-controls="td-menu" aria-label={menu ? "Close menu" : "Open menu"} onClick={() => setMenu((m) => !m)}>
               <i /><i />
             </button>
