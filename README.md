@@ -4,6 +4,8 @@
 <p align="center">Order in Every Action.</p>
 <p align="center"><a href="https://tactord.com">Website</a> · <a href="https://x.com/TactordAgents">X</a> · <a href="docs/architecture.md">Architecture</a> · <a href="docs/cre.md">CRE model</a></p>
 
+<p align="center"><a href="https://github.com/tactordagents/Tactord/actions/workflows/deploy-pages.yml"><img src="https://github.com/tactordagents/Tactord/actions/workflows/deploy-pages.yml/badge.svg?branch=main" alt="Build and deployment"></a></p>
+
 ---
 
 ## Overview
@@ -66,6 +68,7 @@ docs/                                  Technical documentation
 - [Development roadmap](docs/roadmap.md)
 - [Contribution guide](CONTRIBUTING.md)
 - [Security policy](SECURITY.md)
+- [Changelog](CHANGELOG.md)
 
 ## Credits and license
 

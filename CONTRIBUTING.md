@@ -5,6 +5,7 @@ Use Node.js 22 and npm. Run `npm install`, then `npm run dev`.
 Create a focused branch from main. Keep functional changes separate from design-only changes where practical. Before opening a pull request, run:
 
 ```sh
+npm test
 npm run typecheck
 npm run build
 ```
