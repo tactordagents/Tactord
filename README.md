@@ -10,7 +10,7 @@
 
 ## Token information
 
-- Ticker: **$TACTORD**
+- Ticker: **$TAC**
 
 ## Overview
 
