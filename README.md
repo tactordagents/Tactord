@@ -8,6 +8,13 @@
 
 ---
 
+## Token information
+
+- Ticker: **$TACTORD**
+- Token contract address (project-supplied): `0x1d0c2ed0b02d2e6660b3ca6dd5f983e98d2681f4`
+
+This is the published token identifier, not a deployment address for the CRE reference contracts. The coordination workspace remains a local simulation.
+
 ## Overview
 
 Tactord is a project exploring autonomous resource coordination infrastructure. Its proposed Coordinated Resource Execution (CRE) architecture addresses a shared-resource problem: independent financial agents can request more resources than are available, or propose actions that conflict with each other.
