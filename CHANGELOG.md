@@ -1,5 +1,9 @@
 # Changelog
 
+## Token address update — 2026-12-17
+
+- Updated the website CA control and README with the project-supplied TAC token identifier. Existing copy functionality, layout and CRE engine are unchanged.
+
 ## Token information update — 2026-12-17
 
 - Cleared the published token address from the website and README. The CA control remains available for a future announcement.

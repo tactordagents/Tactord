@@ -235,7 +235,7 @@ function Btn({ href, children, dark = false, onClick }: { href: string; children
 }
 
 // Published contract address: leave empty until the project provides a verified address.
-const CONTRACT_ADDRESS: string = ""
+const CONTRACT_ADDRESS: string = "0x781c51bbd1fa0363bf8502b9a9ca2f1c68603555"
 
 function SocialControls({ menuOpen }: { menuOpen: boolean }) {
   const [open, setOpen] = React.useState(false)

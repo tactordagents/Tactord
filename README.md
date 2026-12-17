@@ -11,6 +11,9 @@
 ## Token information
 
 - Ticker: **$TAC**
+- Token contract address (project-supplied): `0x781c51bbd1fa0363bf8502b9a9ca2f1c68603555`
+
+This token identifier is separate from the CRE reference contracts; the workspace remains a local simulation.
 
 ## Overview
 
